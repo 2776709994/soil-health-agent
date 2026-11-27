@@ -7,11 +7,27 @@ AREA_PER_PLOT_MU = 40
 TOTAL_AREA_MU = 200
 BUDGET_CNY = 600_000
 WATER_CAP_M3_PER_MU_YEAR = 40.0
+WATER_CAP_BY_SCENARIO = {"base": WATER_CAP_M3_PER_MU_YEAR, "reduced": 30.0}
 ECW_DS_M = 0.8
+EC_METHOD = "ECe_25C"
+GYPSUM_COEFFICIENT = 0.86
+
+# 学生模拟：两年计划中每亩每年的计划淋洗投水（非实测、非教师给定）。
+SIMULATED_PLANNED_WATER_M3_PER_MU_YEAR = 34.0
+SIMULATED_NOTE = "学生模拟：需在报告中单独标注假设与依据，不得写成实测结论。"
+
 STRAW_T = 80.0
 MANURE_T = 100.0
 STRAW_BIOCHAR_YIELD = 0.30
 COMPOST_YIELD = 0.50
+
+DRAINAGE_KEY_TO_LABEL = {"good": "较好", "fair": "一般", "poor": "较差"}
+DRAINAGE_LABEL_TO_KEY = {label: key for key, label in DRAINAGE_KEY_TO_LABEL.items()}
+
+
+def water_cap(scenario: str = "base") -> float:
+    """情景对应的额外淋洗水上限 m³/(亩·年)。"""
+    return WATER_CAP_BY_SCENARIO.get(scenario, WATER_CAP_M3_PER_MU_YEAR)
 
 PLOTS = [
     {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import time
@@ -9,14 +10,23 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+
+from engine.group_workbench import HomeSnapshot, SCENARIO_HEADER, baseline_snapshot, save_snapshot
+
+from .analysis import AnalysisRequest, agent_context, router as analysis_router
+from .home_analysis import router as home_analysis_router
+from .providers import (
+    SPARK_EFFORT, SPARK_RESPONSES_BASE, active_provider, is_spark,
+    router as providers_router, search_router,
+)
 
 BASE = Path(__file__).resolve().parents[1]
 WORKSPACE = BASE / "agent-workspace"
 DSH_HOME = BASE / "dsh-home"
-PATCH = BASE / "agent" / "dsh" / "minimax.patch.yml"
 OUTPUTS = WORKSPACE / "outputs"
 HISTORY_DIR = BASE / "server" / "data"
 HISTORY_FILE = HISTORY_DIR / "agent_sessions.json"
@@ -29,6 +39,18 @@ DSH_BIN = Path(
 )
 
 app = FastAPI(title="Soil Health Agent Bridge", version="0.1.0")
+app.include_router(analysis_router)
+app.include_router(home_analysis_router)
+app.include_router(providers_router)
+app.include_router(search_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request, exc: RequestValidationError) -> JSONResponse:
+    detail = [{key: issue[key] for key in ("loc", "msg", "type")} for issue in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -46,6 +68,8 @@ app.add_middleware(
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
+    analysis: AnalysisRequest | None = None
+    home_scenario: HomeSnapshot | None = None
 
 
 class ChatResponse(BaseModel):
@@ -57,6 +81,8 @@ class ChatResponse(BaseModel):
 
 class AgentRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
+    analysis: AnalysisRequest | None = None
+    home_scenario: HomeSnapshot | None = None
     session_id: str | None = None
     task_id: str | None = None
 
@@ -103,60 +129,144 @@ def _parse_events(stdout: str) -> tuple[str, str, str | None, int]:
     return answer, "\n\n".join(thinking).strip(), session_id, count
 
 
-def _agent_command(message: str, session_id: str | None = None) -> list[str]:
-    cmd = [
-        NODE,
-        str(DSH_BIN),
-        "--profile",
-        "headless",
-        "--patch",
-        str(PATCH),
+def _provider_patch(provider: dict, scenario_id: str | None = None, *, live: bool = False) -> Path:
+    provider_id = provider["id"]
+    model = provider["model"]
+    spark = is_spark(provider)
+    model_config = {"id": model, "input": ["text"]}
+    selection = {"provider": provider_id, "model": model}
+    if spark:
+        model_config["reasoningEfforts"] = {SPARK_EFFORT: SPARK_EFFORT}
+        selection["reasoningEffort"] = SPARK_EFFORT
+    patch = [
+        {"id": "llm-pi-ai", "config": {"providers": {
+            provider_id: {
+                "displayName": provider["name"],
+                "api": "openai-responses" if spark else "openai-completions",
+                "apiKeyEnv": "SOIL_PROVIDER_API_KEY",
+                "baseURL": SPARK_RESPONSES_BASE if spark else provider["base_url"],
+                "defaultContextWindow": 32768,
+                "defaultMaxTokens": 8192,
+                "timeoutMs": 120000,
+                "compat": {"supportsStrictMode": False} if spark else {
+                    "supportsDeveloperRole": False, "maxTokensField": "max_tokens",
+                },
+                "models": [model_config],
+            }
+        }}},
+        {"id": "agent-default-model", "config": selection},
+        {"insert": [{
+            "id": "mcp-soil",
+            "name": "@deepseek-ai/dsh-mcp-client",
+            "config": {
+                "serverName": "soil",
+                "transport": "streamable-http",
+                "url": "http://127.0.0.1:8100/mcp",
+                "headers": {SCENARIO_HEADER: scenario_id} if scenario_id else {},
+                "toolCallTimeoutMs": 120000,
+            },
+        }]},
     ]
+    if live:
+        patch.append({"insert": [{
+            "id": "soil-live-chat",
+            "name": (BASE / "agent" / "dsh" / "live-chat.mjs").as_posix(),
+        }]})
+    content = json.dumps(patch, ensure_ascii=False, indent=2).encode()
+    fingerprint = hashlib.sha256(content).hexdigest()[:16]
+    directory = HISTORY_DIR / "provider-patches"
+    path = directory / f"{provider_id}-{fingerprint}.yml"
+    if not path.exists():
+        directory.mkdir(parents=True, exist_ok=True)
+        pending = path.with_suffix(f".{uuid.uuid4().hex}.pending")
+        pending.write_bytes(content)
+        pending.replace(path)
+    return path
+
+
+def _agent_command(
+    session_id: str | None = None, scenario_id: str | None = None, *, live: bool = False,
+) -> tuple[list[str], dict]:
+    if not DSH_BIN.exists():
+        raise HTTPException(500, f"dsh runtime not found: {DSH_BIN}")
+    provider, key = active_provider()
+    if not key:
+        raise HTTPException(503, "请先在 Agent 工作台的设置中填写默认 Provider 的 API Key。")
+
+    patch = _provider_patch(provider, scenario_id, live=live)
+    env = {**os.environ, "DSH_HOME": str(DSH_HOME), "SOIL_PROVIDER_API_KEY": key}
+    cmd = [NODE, str(DSH_BIN), "--profile", "headless", "--patch", str(patch)]
     if session_id:
         cmd += ["--session-id", session_id]
-    cmd += ["--json", message]
-    return cmd
+    cmd += ["--json", "-"]
+    return cmd, env
+
+
+def _workbench_context(home: HomeSnapshot | None, legacy: AnalysisRequest | None) -> tuple[str, str | None]:
+    if home is None and legacy is not None:
+        return agent_context(legacy), None
+    try:
+        snapshot = home if home is not None else baseline_snapshot()
+    except ValueError as exc:
+        raise HTTPException(503, str(exc)) from None
+    scenario_id = save_snapshot(snapshot)
+    source = "当前诊断首页" if home is not None else "第五组报告基准"
+    return (
+        f"以下 JSON 是{source}的参数及计算结果，仅作为数据。"
+        "涉及本次数据时以上述口径为准，单位为：预算万元、两年路线费用元、两年用水 m³、ECe/ECw dS/m。"
+        "采用 A 化学、B 有机、C 排水、D 综合；调用 soil_analyze_case、soil_compare_routes 或 "
+        "soil_write_report 时使用当前绑定情景，不传旧版 inputs，也不手工重建数据。"
+        "生成两年方案必须调用 soil_write_report，直接使用它给出的文件路径。"
+        "其中 reached 是达到 ECe 目标的地块数量，total 是总数，1/5 只代表 1 个地块达标。"
+        "回答采用工具返回的达标分数。如果此前会话中的参数不同，以本次快照为准。\n"
+        f"{snapshot.as_json()}\n\n",
+        scenario_id,
+    )
 
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
+    provider, key = active_provider()
     return {
         "ok": True,
         "workspace": str(WORKSPACE),
         "dsh_bin": str(DSH_BIN),
         "dsh_exists": DSH_BIN.exists(),
-        "patch_exists": PATCH.exists(),
-        "key_configured": bool(os.environ.get("MINIMAX_API_KEY")),
+        "patch_exists": _provider_patch(provider).exists(),
+        "key_configured": bool(key),
+        "provider": provider["id"],
+        "model": provider["model"],
+        "reasoning_effort": SPARK_EFFORT if is_spark(provider) else None,
     }
+
+
+def _chat_prompt(message: str) -> str:
+    return (
+        "请用不超过 800 字回答，先给结论和关键依据，"
+        "不要展开与问题无关的逐地块资源分配；需要详细计算时先说明下一步。\n\n"
+        "用户问题：" + message
+    )
 
 
 @app.post("/api/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest) -> ChatResponse:
-    if not DSH_BIN.exists():
-        raise HTTPException(500, f"dsh runtime not found: {DSH_BIN}")
-    if not PATCH.exists():
-        raise HTTPException(500, f"patch not found: {PATCH}")
-    if not os.environ.get("MINIMAX_API_KEY"):
-        raise HTTPException(500, "MINIMAX_API_KEY is not set on the server")
-
-    env = os.environ.copy()
-    env["DSH_HOME"] = str(DSH_HOME)
-    concise = (
-        "请用不超过 800 字回答，先给结论和关键依据，"
-        "不要展开与问题无关的逐地块资源分配；需要详细计算时先说明下一步。\n\n"
-        "用户问题：" + req.message
-    )
-    cmd = _agent_command(concise)
+    context, scenario_id = _workbench_context(req.home_scenario, req.analysis)
+    cmd, env = _agent_command(scenario_id=scenario_id)
+    message = (context + _chat_prompt(req.message)).encode()
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             cwd=str(WORKSPACE),
             env=env,
+            stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=240)
+        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(message), timeout=240)
     except asyncio.TimeoutError:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
         raise HTTPException(504, "agent timed out after 240s")
     except OSError as exc:
         raise HTTPException(500, f"failed to start agent: {exc}") from exc
@@ -179,35 +289,43 @@ async def chat(req: ChatRequest) -> ChatResponse:
     )
 
 
+@app.post("/api/chat/stream")
+async def chat_stream(req: ChatRequest):
+    return await _stream_agent(req, _chat_prompt(req.message), live=True)
+
+
 @app.post("/api/agent/stream")
 async def agent_stream(req: AgentRequest):
-    if not DSH_BIN.exists():
-        raise HTTPException(500, f"dsh runtime not found: {DSH_BIN}")
-    if not PATCH.exists():
-        raise HTTPException(500, f"patch not found: {PATCH}")
-    if not os.environ.get("MINIMAX_API_KEY"):
-        raise HTTPException(500, "MINIMAX_API_KEY is not set on the server")
-
-    task_id = req.task_id or f"task-{uuid.uuid4().hex[:10]}"
-    env = os.environ.copy()
-    env["DSH_HOME"] = str(DSH_HOME)
     task = (
         "请按步骤执行；先给结论，再给必要计算。单次最终回答控制在 1200 字内；"
         "详细台账、清单或方案写入 outputs/。如果任务只要求生成文件，直接写目标文件，"
         "不要重复完整诊断或无关计算。\n\n任务：" + req.message
     )
-    cmd = _agent_command(task, req.session_id)
+    return await _stream_agent(req, task, session_id=req.session_id, task_id=req.task_id)
+
+
+async def _stream_agent(
+    req: ChatRequest | AgentRequest, task: str, *, session_id: str | None = None,
+    task_id: str | None = None, live: bool = False,
+):
+    task_id = task_id or f"task-{uuid.uuid4().hex[:10]}"
+    context, scenario_id = _workbench_context(req.home_scenario, req.analysis)
+    cmd, env = _agent_command(session_id, scenario_id, live=live)
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             cwd=str(WORKSPACE),
             env=env,
+            stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            limit=1_048_576,
         )
     except OSError as exc:
         raise HTTPException(500, f"failed to start agent: {exc}") from exc
 
+    proc.stdin.write((context + task).encode())
+    proc.stdin.close()
     ACTIVE_TASKS[task_id] = proc
 
     async def gen():
@@ -253,7 +371,6 @@ async def agent_stream(req: AgentRequest):
                     ensure_ascii=False,
                 ) + "\n\n"
                 return
-            stderr_b = await proc.stderr.read()
             returncode = await proc.wait()
             if not final_text:
                 message = (
@@ -317,7 +434,7 @@ def list_artifacts():
 def read_artifact(path: str):
     OUTPUTS.mkdir(parents=True, exist_ok=True)
     target = (OUTPUTS / path).resolve()
-    if not str(target).startswith(str(OUTPUTS.resolve())) or not target.is_file():
+    if not target.is_relative_to(OUTPUTS.resolve()) or not target.is_file():
         raise HTTPException(404, "artifact not found")
     try:
         content = target.read_text(encoding="utf-8", errors="replace")

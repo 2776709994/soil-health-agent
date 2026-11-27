@@ -1,19 +1,78 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { ElMessage } from 'element-plus'
-import CASE_DATA from '@/data/case'
+import REFERENCE from '@/data/case'
+import { fetchAnalysisDefaults, postAnalysis, request } from '@/api/analysis'
+import { readHomeScenario } from '@/api/groupScenario'
+import { readAgentEvents } from '@/api/agentEvents'
 
-const DATA = CASE_DATA
 const API_BASE = import.meta.env.VITE_API_BASE || ''
 
+const FEE_FALLBACK = {
+  materials: '材料费',
+  transport: '运输费',
+  processing: '处理/转化',
+  application: '施用/施工',
+  drainage: '排水改造',
+  water: '淋洗水费',
+  monitoring: '监测',
+  management: '管理及其他',
+}
+
+const QC_ACTIONS = {
+  '单位与量纲': '统一单位',
+  '缺失值': '补录/补测',
+  '负值': '检查录入',
+  '非有限值': '检查录入',
+  '越界': '检查录入',
+  '枚举与规范化': '统一分级口径',
+  'EC 测定方法': '按 25℃饱和糊状土重测',
+  '钠化判定': '补测 ESP/SAR/CEC',
+  '排水条件': '现场调查去向与水质',
+  '材料品质': '送检',
+  '出苗率': '仅作现状',
+}
+
+const STATUS_LABEL = { blocked: '阻断', limited: '受限', watch: '关注', normal: '正常' }
+
+const EMPTY_PLOT = {
+  id: '—', area_mu: 0, ph: null, ece: null, om: null, bd: null, emergence: null,
+  drainage: '—', drainage_key: null, salt_class: '不可评价', saltKey: 'none',
+  yield_potential: null, limits: [], preconditions: [], recommendation: '—', route: '—',
+  rules: [], status: 'blocked', statusLabel: '—', judgement: '—', missing: [], calculation: null,
+}
+
+const clone = value => (value == null ? value : JSON.parse(JSON.stringify(value)))
+
+const num = (value, digits = null) => {
+  if (value === null || value === undefined || value === '') return '—'
+  const n = Number(value)
+  if (!Number.isFinite(n)) return '—'
+  return digits === null ? String(n) : n.toFixed(digits)
+}
+
+const saltKeyOf = saltClass => {
+  if (saltClass === '非盐化' || saltClass === '轻度') return 'light'
+  if (saltClass === '中度') return 'moderate'
+  if (saltClass === '重度' || saltClass === '盐土') return 'heavy'
+  return 'none'
+}
+
 export const useCaseStore = defineStore('case', () => {
+  // ---------- 分析状态 ----------
   const loading = ref(true)
-  const scenarioLoading = ref(false)
-  const reanalyzing = ref(false)
+  const analysisLoading = ref(false)
   const exporting = ref(false)
+  const analysis = ref(null)
+  const analysisError = ref('')
+  const defaults = ref(null)
+  const inputs = ref(null)
+  const lastAnalysisInputs = ref(null)
+  const inputEditorOpen = ref(false)
+
+  // ---------- 视图状态 ----------
   const activeTab = ref('overview')
   const selectedPlot = ref('S04')
-  const scenario = ref('base')
   const calcOpen = ref(false)
   const sourceOpen = ref(false)
   const activeSourceId = ref('S-02')
@@ -22,13 +81,15 @@ export const useCaseStore = defineStore('case', () => {
   const chatOpen = ref(false)
   const chatLoading = ref(false)
   const chatInput = ref('')
+
   const chatMessages = ref([
     {
       role: 'assistant',
-      text: '我是土壤健康诊断助手。可以问我：S04 为什么只能条件性？三条路线怎么选？两年预算怎么分？',
+      text: '我是土壤健康诊断助手。可以问我：S04 为什么只能条件性？四条路线怎么选？两年预算怎么分？',
       thinking: '',
     },
   ])
+
   const agentMessages = ref([])
   const agentPrompt = ref('')
   const agentRunning = ref(false)
@@ -54,19 +115,18 @@ export const useCaseStore = defineStore('case', () => {
     { id: 'sources', label: '依据追溯' },
   ])
 
-  const navGroups = ref([
+  const navGroups = computed(() => [
     {
       label: '工作台',
       items: [
-        { id: 'console', label: '诊断工作台', icon: 'dashboard', active: true },
-        { id: 'chat', label: 'Agent 助手', icon: 'chat' },
+        { id: 'agent', label: 'Agent 助手', icon: 'chat' },
       ],
     },
     {
       label: '记录与知识',
       items: [
-        { id: 'records', label: '诊断记录', icon: 'history', count: 3 },
-        { id: 'library', label: '资料库', icon: 'book', count: 20 },
+        { id: 'records', label: '诊断记录', icon: 'history' },
+        { id: 'library', label: '资料库', icon: 'book' },
       ],
     },
     {
@@ -80,68 +140,97 @@ export const useCaseStore = defineStore('case', () => {
     { value: 'reduced', label: '供水上限 −25% · 30 m³/(亩·年)' },
   ])
 
-  const plots = ref(DATA.plots)
-  const selectedPlotData = computed(() => plots.value.find(p => p.id === selectedPlot.value) || plots.value[0])
+  // ---------- 分析派生数据 ----------
+  const scenario = computed(() => inputs.value?.scenario || analysis.value?.scenario || 'base')
   const isReduced = computed(() => scenario.value === 'reduced')
-  const kpiWater = computed(() => (isReduced.value ? 30 : 40))
+  const scenarioLoading = computed(() => analysisLoading.value)
+  const reanalyzing = computed(() => analysisLoading.value)
+  const kpiWater = computed(() => analysis.value?.water_cap ?? (isReduced.value ? 30 : 40))
+  const analysisStatus = computed(() => {
+    if (analysisLoading.value) return 'loading'
+    if (!analysis.value) return analysisError.value ? 'error' : 'idle'
+    return analysis.value.status === 'invalid' ? 'invalid' : 'ok'
+  })
+  const analysisBlocked = computed(() => analysis.value?.status === 'invalid')
+  const constraintIssues = computed(() => analysis.value?.portfolio?.constraint_issues || [])
+  const decision = computed(() => analysis.value?.decision || '')
+  const water = computed(() => analysis.value?.water || null)
 
-  const routeList = computed(() => DATA.routes.map(r => {
-    const reducedTag = isReduced.value && r.id !== 'A' ? '淋洗受限' : ''
-    return {
-      ...r,
-      scenarioTag: reducedTag,
-      displaySuitability: reducedTag || r.suitability,
-      displaySuitabilityKey: reducedTag ? 'conditional' : r.suitabilityKey,
-    }
-  }))
+  const plots = computed(() => (analysis.value?.plots || []).map(p => ({
+    ...p,
+    area: p.area_mu,
+    drainageKey: p.drainage_key,
+    saltKey: saltKeyOf(p.salt_class),
+    rec: p.recommendation,
+    recLabel: p.route,
+    note: p.route,
+    rules: p.triggered_rule_ids || [],
+    yieldPotential: p.yield_potential,
+    statusLabel: STATUS_LABEL[p.status] || '关注',
+  })))
+
+  const selectedPlotData = computed(
+    () => plots.value.find(p => p.id === selectedPlot.value) || plots.value[0] || EMPTY_PLOT,
+  )
 
   const limitClass = (t) => {
     if (t.includes('盐')) return 'tag-amber'
     if (t.includes('排水')) return 'tag-orange'
-    if (t.includes('压实')) return 'tag-gray'
+    if (t.includes('结构') || t.includes('压实')) return 'tag-gray'
     if (t.includes('有机质')) return 'tag-blue'
     return 'tag-gray'
   }
 
-  const tableRows = ref([
-    { key: 'ph', label: 'pH', unit: '(1:2.5)', clickable: true, value: p => p.ph.toFixed(1) },
+  const tableRows = computed(() => [
+    { key: 'ph', label: 'pH', unit: '(1:2.5)', clickable: true, value: p => num(p.ph, 1) },
     { key: 'ece', label: 'ECe', unit: '(dS/m)', clickable: true, kind: 'ece' },
-    { key: 'om', label: '有机质', unit: '(g/kg)', clickable: true, value: p => p.om },
-    { key: 'bd', label: '容重', unit: '(g/cm³)', clickable: true, value: p => p.bd.toFixed(2) },
+    { key: 'om', label: '有机质', unit: '(g/kg)', clickable: true, value: p => num(p.om) },
+    { key: 'bd', label: '容重', unit: '(g/cm³)', clickable: true, value: p => num(p.bd, 2) },
     {
       key: 'drainage',
       label: '排水',
       kind: 'tag',
       tags: p => [{
-        text: p.drainage,
+        text: p.drainage || '—',
         cls: p.drainageKey === 'good' ? 'tag-green' : p.drainageKey === 'fair' ? 'tag-amber' : 'tag-orange',
       }],
     },
-    { key: 'emergence', label: '出苗率', unit: '(%)', clickable: true, value: p => p.emergence },
+    { key: 'emergence', label: '出苗率', unit: '(%)', clickable: true, value: p => num(p.emergence) },
     {
       key: 'salt',
       label: '盐分等级',
       kind: 'tag',
-      tags: p => [{ text: p.saltClass, cls: p.saltKey === 'light' ? 'tag-green' : 'tag-amber' }],
+      tags: p => [{
+        text: p.salt_class,
+        cls: p.saltKey === 'light' ? 'tag-green' : p.saltKey === 'moderate' ? 'tag-amber' : p.saltKey === 'none' ? 'tag-gray' : 'tag-orange',
+      }],
     },
-    { key: 'sodicity', label: '钠化', kind: 'tag', tags: () => [{ text: '待测', cls: 'tag-gray' }] },
+    {
+      key: 'sodicity',
+      label: '钠化',
+      kind: 'tag',
+      tags: p => [{
+        text: (p.missing || []).includes('ESP') || (p.missing || []).includes('CEC') ? '待测' : p.judgement,
+        cls: 'tag-gray',
+      }],
+    },
     {
       key: 'limits',
       label: '主要限制',
       kind: 'tag',
-      tags: p => p.limits.map(t => ({ text: t, cls: limitClass(t) })),
+      tags: p => (p.limits || []).map(t => ({ text: t, cls: limitClass(t) })),
     },
     {
       key: 'rec',
       label: '建议',
       kind: 'tag',
-      tags: p => [{ text: p.rec, cls: p.rec === '先排水' || p.rec === '分阶段' ? 'tag-orange' : 'tag-green' }],
+      tags: p => [{ text: p.rec || '—', cls: p.blocked ? 'tag-red' : p.drainageKey === 'poor' ? 'tag-orange' : 'tag-green' }],
     },
   ])
 
   const eceOption = computed(() => {
     const selected = selectedPlot.value
-    const colorOf = p => (p.saltKey === 'light' ? '#7C9A72' : p.saltKey === 'moderate' ? '#C49A4A' : '#A65A3A')
+    const colorOf = p => (p.saltKey === 'light' ? '#7C9A72' : p.saltKey === 'moderate' ? '#C49A4A' : p.saltKey === 'none' ? '#B9AE99' : '#A65A3A')
     return {
       animationDuration: 420,
       animationDurationUpdate: 320,
@@ -157,7 +246,8 @@ export const useCaseStore = defineStore('case', () => {
         extraCssText: 'box-shadow:0 8px 24px rgba(40,35,25,.18);border-radius:4px;',
         formatter: params => {
           const p = params[0]
-          return `${p.name}<br/>ECe ${Number(p.value).toFixed(1)} dS/m`
+          const ece = p.value === null || p.value === undefined ? '—' : Number(p.value).toFixed(1)
+          return `${p.name}<br/>ECe ${ece} dS/m`
         },
       },
       xAxis: {
@@ -193,7 +283,7 @@ export const useCaseStore = defineStore('case', () => {
         label: {
           show: true,
           position: 'right',
-          formatter: params => Number(params.value).toFixed(1),
+          formatter: params => (params.value === null || params.value === undefined ? '—' : Number(params.value).toFixed(1)),
           color: '#5C574C',
           fontSize: 11,
         },
@@ -223,7 +313,10 @@ export const useCaseStore = defineStore('case', () => {
         textStyle: { color: '#FFFDF8', fontSize: 12 },
         transitionDuration: 0.15,
         extraCssText: 'box-shadow:0 8px 24px rgba(40,35,25,.18);border-radius:4px;',
-        formatter: params => `${params[0].name}<br/>相对产量潜力 ${params[0].value}%`,
+        formatter: params => {
+          const v = params[0].value
+          return `${params[0].name}<br/>相对产量潜力 ${v === null || v === undefined ? '不可评价' : `${v}%`}`
+        },
       },
       xAxis: {
         type: 'category',
@@ -249,46 +342,150 @@ export const useCaseStore = defineStore('case', () => {
           value: p.yieldPotential,
           itemStyle: { color: p.id === selected ? '#3F5A3A' : '#7C9A72', borderRadius: [3, 3, 0, 0] },
         })),
-        label: { show: true, position: 'top', formatter: '{c}%', color: '#5C574C', fontSize: 11 },
+        label: {
+          show: true,
+          position: 'top',
+          formatter: params => (params.value === null || params.value === undefined ? '—' : `${params.value}%`),
+          color: '#5C574C',
+          fontSize: 11,
+        },
         emphasis: { itemStyle: { shadowBlur: 10, shadowColor: 'rgba(79,107,74,.22)' } },
       }],
     }
   })
 
-  const resourceRows = computed(() => DATA.resources.map(r => {
-    const supply = r.name.includes('淋洗') && isReduced.value ? 30 : r.supply
-    const demand = r.demand
-    return { ...r, supply, demand, pct: Math.round(demand / supply * 100), over: demand > supply }
+  const routeList = computed(() => (analysis.value?.routes || []).map(r => {
+    const ledger = r.ledger || {}
+    const ids = r.plot_ids || []
+    const resourceShortage = Object.values(ledger.resources || {}).some(resource => resource.shortage_dry_t > 0)
+    const constrained = ledger.within_budget === false || ledger.within_water_cap === false || resourceShortage
+    const status = !ids.length ? '无地块进入' : constrained ? '受约束' : '条件待核'
+    return {
+      ...r,
+      plots: ids.length ? ids.join('、') : '无',
+      treatedArea: r.treated_area_mu || 0,
+      cost: ((ledger.total_cny || 0) / 10000).toFixed(1),
+      costNote: `两年 · ${r.treated_area_mu || 0} 亩`,
+      displaySuitability: status,
+      displaySuitabilityKey: status === '受约束' ? 'mid' : 'conditional',
+    }
   }))
 
-  const costRows = computed(() => DATA.cost.map(c => ({
-    ...c,
-    pct: Math.round(c.amount / DATA.totals.cost * 100),
-  })))
-  const costTotal = computed(() => DATA.totals.cost)
-  const budgetPct = computed(() => Math.min(100, Math.round(costTotal.value / DATA.meta.budgetWan * 100)))
-  const budgetLeft = computed(() => (DATA.meta.budgetWan - costTotal.value).toFixed(1))
+  const resourceRows = computed(() => {
+    const portfolio = analysis.value?.portfolio
+    if (!portfolio) return []
+    const rows = [
+      { key: 'straw', name: '玉米秸秆（干基）', unit: 't', note: '按 30% 产炭率折算成品；原料不等于成品' },
+      { key: 'manure', name: '腐熟粪肥（干基）', unit: 't', note: '按含水率折算湿基；高盐地块减量' },
+    ].map(item => {
+      const res = portfolio.resources?.[item.key] || {}
+      return {
+        ...item,
+        supply: res.supply_dry_t ?? 0,
+        demand: res.demand_dry_t ?? 0,
+        shortage: res.shortage_dry_t ?? 0,
+      }
+    })
+    const w = water.value
+    if (w) {
+      const demand = w.extra_m3_per_mu_year_unrounded ?? w.planned_m3_per_mu_year ?? 0
+      const supply = w.cap_m3_per_mu_year ?? 0
+      rows.push({
+        key: 'water',
+        name: '淋洗投水情景',
+        unit: 'm³/(亩·年)',
+        note: w.status === 'budgeted' ? '按 N/I 与稳态 LR 估算的新增量' : '用学生模拟拟投水比较限额，实施安排见两年计划',
+        supply,
+        demand,
+        shortage: Math.max(0, demand - supply),
+      })
+    }
+    return rows.map(r => ({
+      ...r,
+      pct: r.supply > 0 ? Math.round(r.demand / r.supply * 100) : 0,
+      over: r.shortage > 0,
+    }))
+  })
 
-  const currentSource = computed(() => DATA.sources.find(s => s.id === activeSourceId.value) || DATA.sources[0])
+  const feeLabels = computed(() => analysis.value?.portfolio?.fee_labels || FEE_FALLBACK)
+
+  const costRows = computed(() => {
+    const portfolio = analysis.value?.portfolio
+    if (!portfolio) return []
+    const total = portfolio.total_cny || 0
+    return Object.entries(portfolio.fees_cny || {}).map(([key, cny]) => ({
+      key,
+      item: feeLabels.value[key] || FEE_FALLBACK[key] || key,
+      amount: cny / 10000,
+      pct: total > 0 ? Math.round((cny / total) * 100) : 0,
+      note: '学生模拟单价',
+    }))
+  })
+
+  const costTotal = computed(() => (analysis.value?.portfolio?.total_cny || 0) / 10000)
+  const budgetWan = computed(() => (analysis.value?.portfolio?.budget_cny || 0) / 10000)
+  const budgetPct = computed(() => (budgetWan.value > 0 ? Math.min(100, Math.round((costTotal.value / budgetWan.value) * 100)) : 0))
+  const budgetLeft = computed(() => ((analysis.value?.portfolio?.budget_remaining_cny || 0) / 10000).toFixed(1))
+  const withinBudget = computed(() => analysis.value?.portfolio?.within_budget !== false)
+
+  const qc = computed(() => (analysis.value?.qc?.checks || []).map(c => ({
+    item: c.item,
+    result: c.result,
+    detail: c.detail,
+    level: c.result === '通过' ? 'ok' : c.result === '仅现状' ? 'info' : 'warn',
+    action: QC_ACTIONS[c.item] || '核对',
+  })))
+
+  const qcErrors = computed(() => analysis.value?.qc?.errors || [])
+  const qcStats = computed(() => {
+    const check = analysis.value?.qc
+    const errors = check?.errors || []
+    return {
+      plotCount: check?.plot_count ?? plots.value.length,
+      passed: check?.passed === true,
+      errorCount: errors.length,
+      missingCount: (check?.missing_fields || []).length,
+      checkedFields: check?.checks?.length || 0,
+    }
+  })
+  const missingFields = computed(() => analysis.value?.qc?.missing_fields || [])
+
+  const subtitle = computed(() => {
+    if (!analysis.value) return REFERENCE.meta.subtitle
+    const count = plots.value.length
+    return `${count} 个地块 · 两年改良方案 · ${isReduced.value ? '供水上限 −25%' : '基础供水'} · 教学模拟数据`
+  })
+
+  const sources = computed(() => REFERENCE.sources)
+  const currentSource = computed(() => sources.value.find(s => s.id === activeSourceId.value) || sources.value[0])
   const filteredSources = computed(() => {
-    if (sourceFilter.value === '全部') return DATA.sources
-    if (sourceFilter.value === '官方') return DATA.sources.filter(s => s.type.includes('官方'))
-    return DATA.sources.filter(s => s.type === sourceFilter.value)
+    if (sourceFilter.value === '全部') return sources.value
+    if (sourceFilter.value === '官方') return sources.value.filter(s => s.type.includes('官方'))
+    return sources.value.filter(s => s.type === sourceFilter.value)
   })
 
   const calc = computed(() => {
     const p = selectedPlotData.value
+    const c = p.calculation || {}
+    const w = c.water || water.value || {}
     return {
       ...p,
-      MText: p.M.toLocaleString('zh-CN'),
-      perMuText: p.perMu.toLocaleString('zh-CN'),
-      waterTotalText: p.waterTotal.toLocaleString('zh-CN'),
-      areaM2Text: Math.round(p.area * 666.6667).toLocaleString('zh-CN'),
-      bdText: p.bd.toFixed(2),
-      eceText: p.ece.toFixed(1),
-      targetEce: 2.5,
-      lr: 0.068,
-      rootDepth: 0.6,
+      area: p.area_mu,
+      areaM2Text: num(c.area_m2, 0),
+      depth: c.depth_m ?? 0.2,
+      bdText: num(p.bd, 2),
+      MText: num(c.mass_t, 0),
+      perMuText: num(c.mass_t_per_mu, 1),
+      ecw: w.ECw_dS_m ?? null,
+      targetEce: w.target_ECe_dS_m ?? null,
+      lr: w.LR ?? null,
+      lrBasis: w.lr_basis || '',
+      planned: w.planned_m3_per_mu_year ?? null,
+      cap: w.cap_m3_per_mu_year ?? kpiWater.value,
+      extra: w.extra_m3_per_mu_year ?? null,
+      needsNetDemand: w.needs_net_demand !== false,
+      plannedWithinCap: w.planned_within_cap,
+      waterBasis: w.status === 'budgeted' ? '按同口径 N/I 与 LR 估算的新增量' : '学生模拟拟投水（非实测）',
     }
   })
 
@@ -299,10 +496,54 @@ export const useCaseStore = defineStore('case', () => {
     ElMessage({ message, type, duration: 2200, customClass: 'academic-message', showClose: false })
   }
 
-  const init = () => {
-    setTimeout(() => {
+  // ---------- 分析动作 ----------
+  const applyResult = (result, sent) => {
+    analysis.value = result
+    analysisError.value = ''
+    if (result && result.status !== 'invalid') {
+      lastAnalysisInputs.value = clone(sent)
+    }
+  }
+
+  const analyze = async ({ notify = false } = {}) => {
+    if (!inputs.value) return null
+    analysisLoading.value = true
+    analysisError.value = ''
+    const sent = clone(inputs.value)
+    try {
+      const result = await postAnalysis(sent)
+      applyResult(result, sent)
+      if (notify) {
+        if (result.status === 'invalid') {
+          toast('质控未通过：请按错误清单修正后重新分析', 'warning')
+        } else if (result.status === 'conditional') {
+          toast('已重新分析：存在待调整约束，请查看资源与费用')
+        } else {
+          toast('已按当前输入重新分析')
+        }
+      }
+      return result
+    } catch (err) {
+      analysisError.value = err?.message || '分析请求失败'
+      if (notify) toast(analysisError.value, 'error')
+      return null
+    } finally {
+      analysisLoading.value = false
+    }
+  }
+
+  const init = async () => {
+    loading.value = true
+    try {
+      const data = await fetchAnalysisDefaults()
+      defaults.value = data
+      inputs.value = clone(data)
+      await analyze()
+    } catch (err) {
+      analysisError.value = `无法读取分析默认值：${err?.message || '未知错误'}`
+    } finally {
       loading.value = false
-    }, 650)
+    }
   }
 
   const switchTab = (id) => {
@@ -332,6 +573,107 @@ export const useCaseStore = defineStore('case', () => {
     chatOpen.value = false
   }
 
+  const changeScenario = async (val) => {
+    if (!inputs.value || val === inputs.value.scenario) return
+    const previous = inputs.value.scenario
+    inputs.value.scenario = val
+    const result = await analyze({ notify: true })
+    if (!result) inputs.value.scenario = previous
+  }
+
+  const reanalyze = () => analyze({ notify: true })
+
+  const openInputEditor = () => {
+    inputEditorOpen.value = true
+  }
+
+  const closeInputEditor = () => {
+    inputEditorOpen.value = false
+  }
+
+  const applyInputs = async (next, { notify = true } = {}) => {
+    inputs.value = clone(next)
+    inputEditorOpen.value = false
+    const result = await analyze({ notify })
+    return result
+  }
+
+  const resetInputs = async () => {
+    if (!defaults.value) {
+      toast('尚未读取到教师默认值', 'warning')
+      return null
+    }
+    return applyInputs(defaults.value, { notify: false }).then(result => {
+      if (result) toast('已恢复教师默认输入并重新分析')
+      else toast(analysisError.value || '恢复默认后分析失败', 'error')
+      return result
+    })
+  }
+
+  const inputDraftFrom = () => clone(inputs.value)
+
+  const exportReport = async () => {
+    const markdown = analysis.value?.report_markdown
+    if (!markdown) {
+      toast('当前没有可导出的分析结果，请先完成一次有效分析', 'warning')
+      return
+    }
+    exporting.value = true
+    try {
+      const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `soil-analysis-${scenario.value}.md`
+      a.click()
+      URL.revokeObjectURL(url)
+    } finally {
+      exporting.value = false
+    }
+  }
+
+  const copyCitation = async () => {
+    const s = currentSource.value
+    const text = `${s.title}（${s.meta}）`
+    try {
+      await navigator.clipboard.writeText(text)
+      toast('已复制引用')
+    } catch (e) {
+      toast('复制失败，请手动选择文本', 'warning')
+    }
+  }
+
+  const goRouteTab = () => {
+    activeTab.value = 'routes'
+  }
+
+  const goSourceTab = () => {
+    activeTab.value = 'sources'
+  }
+
+  const openSource = (id) => {
+    activeSourceId.value = id
+    sourceOpen.value = true
+  }
+
+  const openTestPlan = () => {
+    testPlanOpen.value = true
+  }
+
+  const handleNav = (item) => {
+    if (item.id === 'agent') openAgent()
+    else switchTab(item.id)
+  }
+
+  // ---------- Agent ----------
+  const agentScenario = () => {
+    const snapshot = readHomeScenario()
+    if (snapshot) return { home_scenario: snapshot }
+    if (window.location.pathname.endsWith('/agent.html')) return {}
+    const analysis = lastAnalysisInputs.value
+    return analysis ? { analysis } : {}
+  }
+
   const refreshArtifacts = async () => {
     try {
       const res = await fetch(`${API_BASE}/api/agent/artifacts`)
@@ -343,14 +685,12 @@ export const useCaseStore = defineStore('case', () => {
     }
   }
 
-  const loadAgentSessions = async () => {
+  const loadAgentSessions = async ({ reportError = false } = {}) => {
     try {
-      const res = await fetch(`${API_BASE}/api/agent/sessions`)
-      if (!res.ok) return
-      const data = await res.json()
+      const data = await request('/api/agent/sessions')
       agentSessions.value = data.sessions || []
-    } catch (e) {
-      // history is optional
+    } catch (err) {
+      if (reportError) throw err
     }
   }
 
@@ -383,11 +723,9 @@ export const useCaseStore = defineStore('case', () => {
     }
   }
 
-  const selectAgentSession = async (key) => {
+  const selectAgentSession = async (key, { reportError = false } = {}) => {
     try {
-      const res = await fetch(`${API_BASE}/api/agent/sessions/${encodeURIComponent(key)}`)
-      if (!res.ok) return
-      const row = await res.json()
+      const row = await request(`/api/agent/sessions/${encodeURIComponent(key)}`)
       if (agentRunning.value) cancelAgent()
       agentCurrentKey.value = row.id || key
       agentMessages.value = row.messages || []
@@ -401,6 +739,7 @@ export const useCaseStore = defineStore('case', () => {
       calcOpen.value = false
       refreshArtifacts()
     } catch (e) {
+      if (reportError) throw e
       agentError.value = `读取历史会话失败：${e.message}`
     }
   }
@@ -533,6 +872,7 @@ export const useCaseStore = defineStore('case', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: text,
+          ...agentScenario(),
           session_id: agentSessionId.value || undefined,
           task_id: taskId,
         }),
@@ -541,33 +881,7 @@ export const useCaseStore = defineStore('case', () => {
         const data = await res.json().catch(() => ({}))
         throw new Error(data.detail || `HTTP ${res.status}`)
       }
-      if (!res.body) throw new Error('当前浏览器不支持流式响应')
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-      while (true) {
-        const { value, done } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        let index = buffer.indexOf('\n\n')
-        while (index >= 0) {
-          const chunk = buffer.slice(0, index)
-          buffer = buffer.slice(index + 2)
-          const data = chunk
-            .split('\n')
-            .filter(line => line.startsWith('data:'))
-            .map(line => line.slice(5).trim())
-            .join('\n')
-          if (data) {
-            try {
-              handleAgentEvent(JSON.parse(data))
-            } catch (e) {
-              // ignore malformed event
-            }
-          }
-          index = buffer.indexOf('\n\n')
-        }
-      }
+      await readAgentEvents(res, handleAgentEvent)
       if (agentRunning.value) {
         agentRunning.value = false
         if (!agentFinal.value && !agentError.value) {
@@ -606,164 +920,90 @@ export const useCaseStore = defineStore('case', () => {
     }
   }
 
-  const openSource = (id) => {
-    activeSourceId.value = id
-    sourceOpen.value = true
-  }
-
-  const openTestPlan = () => {
-    testPlanOpen.value = true
-  }
-
-  const changeScenario = (val) => {
-    if (val === scenario.value) return
-    scenarioLoading.value = true
-    setTimeout(() => {
-      scenario.value = val
-      scenarioLoading.value = false
-      toast(val === 'reduced' ? '已按供水上限 −25% 重算：S03–S05 淋洗受限' : '已恢复基础供水情景')
-    }, 320)
-  }
-
-  const reanalyze = () => {
-    reanalyzing.value = true
-    scenarioLoading.value = true
-    setTimeout(() => {
-      reanalyzing.value = false
-      scenarioLoading.value = false
-      toast('已按当前情景重新分析，诊断与费用已更新')
-    }, 700)
-  }
-
-  const exportReport = () => {
-    exporting.value = true
-    setTimeout(() => {
-      const lines = [
-        '# 盐碱化耕地土壤健康诊断与精准改良（原型导出）',
-        '',
-        `案例：${DATA.meta.caseTitle}`,
-        `情景：${isReduced.value ? '供水上限 −25%（30 m³/亩·年）' : '基础供水（40 m³/亩·年）'}`,
-        `预算：${DATA.meta.budgetWan} 万元 / 两年`,
-        '',
-        '## 分地块诊断',
-        '',
-        '| 地块 | pH | ECe (dS/m) | 有机质 (g/kg) | 容重 (g/cm³) | 排水 | 出苗率 (%) | 限制与建议 |',
-        '|---|---|---|---|---|---|---|---|',
-        ...DATA.plots.map(p => `| ${p.id} | ${p.ph.toFixed(1)} | ${p.ece.toFixed(1)} | ${p.om} | ${p.bd.toFixed(2)} | ${p.drainage} | ${p.emergence} | ${p.limits.join('、')} → ${p.rec} |`),
-        '',
-        '## 方案比较',
-        '',
-        '| 路线 | 措施 | 适用地块 | 两年费用（万元） | 适用性 | 主要限制 |',
-        '|---|---|---|---|---|---|',
-        ...routeList.value.map(r => `| ${r.id} ${r.name} | ${r.measures} | ${r.plots} | ${r.cost} | ${r.displaySuitability} | ${r.limits} |`),
-        '',
-        '## 数据缺口',
-        '',
-        '- ESP、SAR、CEC 未提供：钠化程度暂不可判定，石膏用量仅条件性建议。',
-        '- 排水去向与水质未提供：淋洗方案需先明确去向。',
-        '- 主要离子未提供：不能评价氯害/钠害。',
-        '- 粪肥盐分、含水率、重金属、腐熟度未提供：材料品质待检。',
-        '',
-        '## 计算示例（S04）',
-        '',
-        'M = A × d × ρ = 26,667 m² × 0.2 m × 1.54 t/m³ = 8,213 t（干基）。',
-        '',
-        '> 教学模拟数据，不替代实测、法定评估或田间试验。',
-      ]
-      const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'soil-diagnosis-report.md'
-      a.click()
-      URL.revokeObjectURL(url)
-      exporting.value = false
-      toast('已导出 Markdown 报告（原型）')
-    }, 650)
-  }
-
-  const copyCitation = async () => {
-    const s = currentSource.value
-    const text = `${s.title}（${s.meta}）`
-    try {
-      await navigator.clipboard.writeText(text)
-      toast('已复制引用')
-    } catch (e) {
-      toast('复制失败，请手动选择文本', 'warning')
-    }
-  }
-
-  const goRouteTab = () => {
-    activeTab.value = 'routes'
-  }
-
-  const goSourceTab = () => {
-    activeTab.value = 'sources'
-  }
-
-  const handleNav = (item) => {
-    if (item.id === 'console') {
-      activeTab.value = 'overview'
-      return
-    }
-    if (item.id === 'chat') {
-      openAgent()
-      return
-    }
-    if (item.id === 'library') {
-      activeTab.value = 'sources'
-      return
-    }
-    if (item.id === 'records') {
-      activeTab.value = 'plan'
-      return
-    }
-    toast(`${item.label}：原型阶段暂未接入`, 'info')
-  }
-
   const sendChat = async () => {
     const text = chatInput.value.trim()
     if (!text || chatLoading.value) return
-    chatMessages.value.push({ role: 'user', text, thinking: '' })
+    chatMessages.value.push(
+      { role: 'user', text },
+      { role: 'assistant', text: '', thinking: '', pending: true, progress: '正在连接模型…' },
+    )
+    const reply = chatMessages.value.at(-1)
     chatInput.value = ''
     chatLoading.value = true
+    let finalized = false
+    let receivedThinking = false
+    let receivedText = false
+
     try {
-      const res = await fetch(`${API_BASE}/api/chat`, {
+      const res = await fetch(API_BASE + '/api/chat/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify({ message: text, ...agentScenario() }),
       })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.detail || `请求失败（${res.status}）`)
-      chatMessages.value.push({
-        role: 'assistant',
-        text: data.answer || '（空回复）',
-        thinking: data.thinking || '',
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(typeof data.detail === 'string' ? data.detail : '请求失败（' + res.status + '）')
+      }
+      await readAgentEvents(res, event => {
+        switch (event.type) {
+          case 'live_start':
+            receivedThinking = false
+            receivedText = false
+            reply.progress = '模型正在思考…'
+            break
+          case 'thinking_delta':
+            if (!receivedThinking && reply.thinking) reply.thinking += '\n\n'
+            reply.thinking += event.text
+            receivedThinking = true
+            break
+          case 'thinking':
+            if (!receivedThinking) reply.thinking += (reply.thinking ? '\n\n' : '') + event.text
+            break
+          case 'text_delta':
+            if (!receivedText && reply.text) reply.text += '\n\n'
+            reply.text += event.text
+            reply.progress = '正在生成回答…'
+            receivedText = true
+            break
+          case 'text':
+            if (!receivedText) reply.text += (reply.text ? '\n\n' : '') + event.text
+            break
+          case 'tool_call':
+            reply.progress = event.tool?.endsWith('__baidu_search') ? '正在百度搜索…' : '正在调用工具…'
+            break
+          case 'tool_result':
+            reply.progress = '正在整理工具结果…'
+            break
+          case 'final':
+            if (event.text?.trim()) {
+              reply.text = event.text
+              finalized = true
+            }
+            break
+          case 'agent_error':
+            throw new Error(event.message)
+        }
       })
+      if (!finalized) throw new Error('Agent 未返回完整回答。')
     } catch (err) {
-      chatMessages.value.push({
-        role: 'assistant',
-        error: true,
-        text: `Agent 服务暂时不可用：${err.message}\n请确认 server/start.ps1 已启动，端口 8000 可访问。`,
-        thinking: '',
-      })
+      reply.error = true
+      reply.text += (reply.text ? '\n\n' : '') + 'Agent 服务暂时不可用：' + err.message
     } finally {
+      reply.pending = false
       chatLoading.value = false
     }
   }
 
   return {
-    meta: ref(DATA.meta),
+    meta: ref(REFERENCE.meta),
+    subtitle,
     plots,
     tabs,
     navGroups,
     scenarioOptions,
-    routes: DATA.routes,
-    sources: ref(DATA.sources),
-    qc: ref(DATA.qc),
-    plan: ref(DATA.plan),
-    monitoring: ref(DATA.monitoring),
-    testPlan: ref(DATA.testPlan),
+    sources,
+    monitoring: ref(REFERENCE.monitoring),
+    testPlan: ref(REFERENCE.testPlan),
     routeList,
     tableRows,
     eceOption,
@@ -771,12 +1011,30 @@ export const useCaseStore = defineStore('case', () => {
     resourceRows,
     costRows,
     costTotal,
+    budgetWan,
     budgetPct,
     budgetLeft,
+    withinBudget,
     filteredSources,
     currentSource,
     selectedPlotData,
     calc,
+    qc,
+    qcErrors,
+    qcStats,
+    missingFields,
+    analysis,
+    analysisError,
+    analysisStatus,
+    analysisBlocked,
+    analysisLoading,
+    constraintIssues,
+    decision,
+    water,
+    defaults,
+    inputs,
+    inputEditorOpen,
+    lastAnalysisInputs,
     loading,
     scenarioLoading,
     reanalyzing,
@@ -809,6 +1067,7 @@ export const useCaseStore = defineStore('case', () => {
     isReduced,
     kpiWater,
     init,
+    analyze,
     switchTab,
     selectPlot,
     openCalc,
@@ -828,6 +1087,11 @@ export const useCaseStore = defineStore('case', () => {
     openTestPlan,
     changeScenario,
     reanalyze,
+    resetInputs,
+    openInputEditor,
+    closeInputEditor,
+    applyInputs,
+    inputDraftFrom,
     exportReport,
     copyCitation,
     goRouteTab,
@@ -837,5 +1101,6 @@ export const useCaseStore = defineStore('case', () => {
     sourceClass,
     limitClass,
     sendChat,
+    num,
   }
 })

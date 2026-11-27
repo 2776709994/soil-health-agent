@@ -1,0 +1,137 @@
+body:has(> .workspace-header) {
+  --bg: var(--wb-bg);
+  --surface: var(--wb-surface);
+  --surface-2: var(--wb-panel);
+  --ink: var(--wb-ink);
+  --ink-2: #465245;
+  --muted: var(--wb-muted);
+  --line: var(--wb-line);
+  --line-2: #cbd3c5;
+  --soil: var(--wb-soil);
+  --soil-dark: var(--wb-ink);
+  --green: var(--wb-accent);
+  --green-soft: var(--wb-accent-soft);
+  --radius: var(--wb-radius);
+  --sans: var(--wb-sans);
+  --mono: var(--wb-mono);
+  background: var(--wb-bg);
+}
+
+.workspace-header .mode-switch {
+  padding: 3px;
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-control);
+  background: var(--wb-panel);
+}
+
+.workspace-header .mode-switch button {
+  padding: 6px 10px;
+  border-radius: 6px;
+  font: 600 12px/1.4 var(--wb-sans);
+  color: var(--wb-muted);
+}
+
+.workspace-header .mode-switch button:hover { color: var(--wb-accent); }
+
+.workspace-header .mode-switch button[aria-pressed="true"] {
+  color: var(--wb-accent);
+  background: var(--wb-accent-soft);
+}
+
+.diagnostic-main { width: 100%; max-width: 1760px; margin: 0 auto; }
+
+.diagnostic-jumps {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.diagnostic-jumps a {
+  padding: 4px 9px;
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-control);
+  background: var(--wb-surface);
+  color: var(--wb-accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+
+.diagnostic-jumps a:hover {
+  border-color: var(--wb-focus);
+  background: var(--wb-accent-soft);
+}
+
+.diagnostic-main :is(.summary, .panel, .section, details.section) { box-shadow: var(--wb-shadow); }
+.diagnostic-main :is(.panel-h h2, .section > header h2, .scheme .sh strong) { color: var(--wb-ink); }
+.diagnostic-main [id^="h-"] { scroll-margin-top: 18px; }
+.diagnostic-main a:focus-visible,
+.diagnostic-main button:focus-visible,
+.workspace-header .mode-switch button:focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 2px; }
+
+.diagnostic-main .kpi { position: relative; }
+.diagnostic-main .kpi .k { font-size: 12px; font-weight: 600; }
+.diagnostic-main .kpi .v { color: var(--wb-accent); font-variant-numeric: tabular-nums; }
+.diagnostic-main .kpi .v, .diagnostic-main .scheme dd { border-radius: 4px; }
+.diagnostic-main :is(.summary, .workspace) { animation: diagnostic-in .24s ease-out both; }
+
+.diagnostic-main .btn { border-radius: var(--wb-control); }
+.diagnostic-main :is(.btn.primary, #reanalyzeSoil) {
+  background: var(--wb-accent);
+  color: white;
+  border-color: var(--wb-accent);
+}
+.diagnostic-main :is(.btn.primary, #reanalyzeSoil):hover:not(:disabled) { background: var(--wb-accent-hover); }
+.diagnostic-main .btn:not(.primary, #reanalyzeSoil):hover { border-color: var(--wb-focus); background: var(--wb-accent-soft); }
+.diagnostic-main :is(.field input, .field select, .grid input, .grid select):focus {
+  outline: 2px solid var(--wb-focus);
+  outline-offset: 0;
+}
+/* Keep complete input values readable inside the scrollable table. */
+.diagnostic-main #plotTable input { min-width: 5.3ch; appearance: textfield; }
+.diagnostic-main #plotTable input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.diagnostic-main #plotTable select { min-width: 4.6rem; }
+
+.diagnostic-main .data-table th,
+.diagnostic-main .rule-table th,
+.diagnostic-main .grid th { background: var(--wb-panel); color: var(--wb-ink); }
+.diagnostic-main .data-table tbody tr:hover { background: var(--wb-panel); }
+.diagnostic-main .data-table tfoot td { background: var(--wb-panel); }
+
+.diagnostic-main .plot-card {
+  transition: background-color .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.diagnostic-main .plot-card:hover { border-color: var(--wb-focus); }
+.diagnostic-main .plot-card[aria-pressed="true"] {
+  background: var(--wb-panel);
+  border-color: var(--wb-focus);
+  box-shadow: inset 0 0 0 1px var(--wb-focus);
+}
+.diagnostic-main .bar-row .track { background: var(--wb-accent-soft); }
+.diagnostic-main .bar-row .track i { background: linear-gradient(90deg, #6e9774, var(--wb-accent)); }
+
+.diagnostic-main .value-updated { animation: diagnostic-value .72s ease-out; }
+
+@keyframes diagnostic-in { from { opacity: .68; transform: translateY(4px); } }
+@keyframes diagnostic-value { from { background-color: #d8e8d9; } }
+
+@media (max-width: 1080px) {
+  .diagnostic-main .workspace { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 560px) {
+  .workspace-header .workspace-actions { width: 100%; justify-content: space-between; }
+  .diagnostic-jumps { gap: 4px; }
+  .diagnostic-jumps a { padding: 4px 7px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.diagnostic-main) { scroll-behavior: smooth; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .diagnostic-main :is(.summary, .workspace, .value-updated) { animation: none; }
+  .diagnostic-main .plot-card, .diagnostic-jumps a { transition: none; }
+}

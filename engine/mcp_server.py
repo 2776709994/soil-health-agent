@@ -10,26 +10,29 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
 
 from .calc import (
     soil_mass,
     material_need,
     leaching,
-    resource_balance,
-    budget_check,
     gypsum_requirement,
 )
+from .baidu_search import search_web
 from .rules import qc, diagnose_all
+from .workbench import analyze_case
 from .routes import route_compare
 from .report import write_report
+from .group_workbench import SCENARIO_HEADER, baseline_snapshot, group_comparison, load_snapshot, write_group_report
 
 mcp = FastMCP(
     "soil-health-engine",
     instructions=(
         "盐碱化耕地土壤健康诊断与精准改良引擎。所有数字以本工具返回为准；"
+        "EC 方法不是 25℃饱和糊状土 ECe 时，盐分分级、产量潜力与相关建议一律阻断；"
         "ESP/SAR/CEC 缺失时不得判钠化、不得给精确石膏用量；"
-        "费用/产率/单价为示意或学生模拟，需标注。"
+        "LR 只是灌溉水淋洗比例，不是亩均水量；"
+        "费用/产率/含水率/计划投水为示意或学生模拟，需标注。"
     ),
     host=os.environ.get("SOIL_MCP_HOST", "127.0.0.1"),
     port=int(os.environ.get("SOIL_MCP_PORT", "8100")),
@@ -39,23 +42,30 @@ mcp = FastMCP(
 @mcp.tool()
 def soil_qc(
     plots: list[dict[str, Any]] | None = None,
-    ec_method: str = "ECe_25C",
+    ec_method: str | None = "ECe_25C",
+    units: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """检查单位、缺失值、负值、EC/pH 方法口径，返回质控清单与缺失字段。
+    """结构化质控：缺失、单位、非有限值、负值、越界、枚举，并规范化排水分级。
 
-    plots 可传自定义地块数据；ec_method 必须是 ECe_25C（25℃饱和糊状土）才可按 ECe 分级。
+    plots 可传自定义地块；units 可传 {字段: 单位} 与期望口径比对。
+    ec_method 必须是 ECe_25C（25℃饱和糊状土）才可按 ECe 分级。
+    返回 errors 列表与 normalized_plots（排水已统一为“较好/一般/较差”+ 枚举键）。
     """
-    return qc(plots, ec_method)
+    return qc(plots, ec_method, units)
 
 
 @mcp.tool()
-def soil_diagnose(overrides: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
-    """诊断 5 个地块：盐分、钠化、有机质、容重、排水、出苗率、主要限制与建议。
+def soil_diagnose(
+    overrides: dict[str, dict[str, Any]] | None = None,
+    scenario: str = "base",
+) -> dict[str, Any]:
+    """诊断 5 个地块：盐分、钠化、有机质、容重、排水、出苗率、主要限制、建议与前置条件。
 
     overrides 可用于测试：{plot_id: {esp, sar, cec, ec_method, drainage, drainage_key, ...}}。
-    ESP/SAR/CEC 缺失时，钠化会返回 not_evaluable；不得据此判钠化。
+    scenario: base（40 m³/亩·年）或 reduced（30 m³/亩·年），上限会贯穿规则与建议。
+    ESP/SAR/CEC 缺失时钠化为 not_evaluable；EC 方法不符时盐分与产量潜力一并阻断。
     """
-    return diagnose_all(overrides)
+    return diagnose_all(overrides, scenario=scenario)
 
 
 @mcp.tool()
@@ -64,10 +74,12 @@ def soil_calc_material(
     rate_t_per_ha: float | None = None,
     rate_fraction: float | None = None,
     raw_to_product_yield: float = 0.3,
+    moisture_fraction: float = 0.0,
 ) -> dict[str, Any]:
-    """计算地块干土质量 M 与材料需求 Q（含原料→成品、干基口径）。
+    """计算地块干土质量 M 与材料需求 Q（成品/原料、干基/湿基分列）。
 
-    参数二选一：rate_t_per_ha（t/ha，成品）或 rate_fraction（以干土质量为基准）。
+    参数二选一：rate_t_per_ha（t/ha，成品干基）或 rate_fraction（以 M 为基准）。
+    产率必须在 (0,1]；含水率为小数 [0,1)；非法输入返回 status=invalid 与 errors。
     """
     mass = soil_mass(plot_id)
     if rate_t_per_ha is None and rate_fraction is None:
@@ -82,48 +94,93 @@ def soil_calc_material(
         rate_t_per_ha=rate_t_per_ha,
         rate_fraction=rate_fraction,
         raw_to_product_yield=raw_to_product_yield,
+        moisture_fraction=moisture_fraction,
     )
-    return {"mass": mass, "material": need, "status": "ok"}
+    return {"mass": mass, "material": need, "status": need.get("status", "ok")}
 
 
 @mcp.tool()
 def soil_calc_water(
     plot_id: str = "S03",
     target_ece: float = 2.5,
-    root_depth_m: float = 0.6,
+    scenario: str = "base",
+    cap_m3_per_mu_year: float | None = None,
+    net_demand_m3_per_mu: float | None = None,
+    applied_m3_per_mu: float | None = None,
 ) -> dict[str, Any]:
-    """计算淋洗需水 LR、m³/亩·年、与 40 m³/(亩·年) 上限比较。
+    """淋洗：LR 为灌溉水淋洗比例（无量纲），不是 m³/亩。
 
-    注意：这是稳态维持性估算，不是完整水盐运移模型；初始盐分高时两年内不能降到目标值。
+    LR = ECw / (5×ECe,t − ECw)；不得再乘根层厚度当亩均水量。
+    给出同口径净作物需水 N 与正常施水 I 时，新增淋洗水 = max(0, N/(1−LR) − I)。
+    否则只返回比例与缺口口径（needs_net_demand=True）。
+    计划投水为学生模拟值，用于与 scenario 对应的上限（base 40 / reduced 30）比较。
     """
-    result = leaching(plot_id, target_ece=target_ece, root_depth_m=root_depth_m)
-    result["status"] = "ok" if result.get("within_cap") is not None else "invalid"
-    return result
+    return leaching(
+        plot_id,
+        target_ece=target_ece,
+        scenario=scenario,
+        cap_m3_per_mu_year=cap_m3_per_mu_year,
+        net_demand_m3_per_mu=net_demand_m3_per_mu,
+        applied_m3_per_mu=applied_m3_per_mu,
+    )
+
+
+def _mcp_group_scenario(ctx: Context | None, scenario: str, inputs: dict | None):
+    request = ctx.request_context.request if ctx is not None else None
+    scenario_id = request.headers.get(SCENARIO_HEADER) if request is not None else None
+    if scenario_id:
+        return load_snapshot(scenario_id)
+    return baseline_snapshot(scenario) if inputs is None else None
 
 
 @mcp.tool()
-def soil_compare_routes(scenario: str = "base") -> dict[str, Any]:
-    """比较 A 有机物料、B 秸秆炭化+淋洗、C 钙基+排水；返回资源、水量、预算、分地块建议。
+def soil_analyze_case(inputs: dict[str, Any] | None = None, ctx: Context = None) -> dict[str, Any]:
+    """读取诊断首页当前绑定情景，返回质控、地块水盐、四条路线和费用。无绑定时用第五组基准。
 
-    scenario: base（40 m³/亩·年）或 reduced（30 m³/亩·年）。
+    inputs 只用于显式兼容旧三路线工作台。不在第五组情景中填写该参数。
     """
-    if scenario not in ("base", "reduced"):
-        return {"status": "invalid", "message": "scenario 仅支持 base / reduced"}
-    result = route_compare(scenario)
-    result["status"] = "ok"
-    result["resource_balance_alt"] = resource_balance(scenario)
-    result["budget_alt"] = budget_check(scenario)
-    return result
+    try:
+        snapshot = _mcp_group_scenario(ctx, "base", inputs)
+        if snapshot is not None:
+            return {**group_comparison(snapshot), "plots": snapshot.plots, "totals": snapshot.totals, "qc": snapshot.qc}
+        result = analyze_case(**inputs)
+    except ValueError as exc:
+        return {"status": "invalid", "message": str(exc)}
+    return {key: value for key, value in result.items() if key != "report_markdown"}
 
 
 @mcp.tool()
-def soil_write_report(kind: str = "two_year_plan") -> dict[str, Any]:
-    """生成确定性报告文件到 agent-workspace/outputs/。
+def soil_compare_routes(
+    scenario: str = "base", inputs: dict[str, Any] | None = None, ctx: Context = None,
+) -> dict[str, Any]:
+    """按绑定的首页情景比较 A 化学、B 有机、C 排水、D 综合。
 
-    kind: two_year_plan（完整两年计划）或 summary（简短摘要）。
-    返回相对路径、字节数、章节和声明。
+    无绑定时使用第五组 base 或 reduced。inputs 仅用于旧工作台的显式兼容。
     """
-    return write_report(kind)
+    try:
+        snapshot = _mcp_group_scenario(ctx, scenario, inputs)
+        return group_comparison(snapshot) if snapshot is not None else route_compare(scenario, inputs)
+    except ValueError as exc:
+        return {"status": "invalid", "message": str(exc)}
+
+
+@mcp.tool()
+def soil_write_report(
+    kind: str = "two_year_plan", scenario: str = "base", inputs: dict[str, Any] | None = None, ctx: Context = None,
+) -> dict[str, Any]:
+    """按当前绑定情景生成第五组四路线两年方案或摘要，返回 outputs/ 下的文件路径。
+
+    无绑定时使用第五组 base 或 reduced。inputs 仅用于旧工作台的显式兼容。
+    """
+    try:
+        snapshot = _mcp_group_scenario(ctx, scenario, inputs)
+        if snapshot is None:
+            return write_report(kind, scenario=scenario, inputs=inputs)
+        report = write_group_report(snapshot, kind)
+        return {"relative_path": report["relative_path"], "filename": report["filename"],
+                "note": group_comparison(snapshot)["decision"]}
+    except ValueError as exc:
+        return {"status": "invalid", "message": str(exc)}
 
 
 @mcp.tool()
@@ -132,24 +189,33 @@ def soil_gypsum_check(
     cec_cmol_kg: float | None = None,
     esp_percent: float | None = None,
     target_esp_percent: float = 5.0,
-    rho_b: float = 1.54,
+    rho_b: float | None = None,
     depth_cm: float = 20.0,
+    product_purity: float | None = None,
 ) -> dict[str, Any]:
     """条件性石膏估算。ESP 或 CEC 缺失时必须返回 refused，不得给精确用量。
 
-    公式 GR=0.086×CEC×ΔESP×ρb×d（kg/ha），系数和适用边界需正式文本核对。
-    plot_id 仅用于回显；当前 5 个地块均缺 ESP/SAR/CEC。
+    GR = 0.86 × CEC × ΔESP × ρb × d(cm)（kg/ha，纯石膏当量）。
+    有 plot_id 且未显式给 rho_b 时，取该地块容重。
+    纯石膏当量与产品处方量分列：未给 product_purity 只返回当量。
     """
-    result = gypsum_requirement(
+    return gypsum_requirement(
         cec_cmol_kg=cec_cmol_kg,
         esp_percent=esp_percent,
         target_esp_percent=target_esp_percent,
         rho_b=rho_b,
         depth_cm=depth_cm,
+        plot_id=plot_id,
+        product_purity=product_purity,
     )
-    if plot_id:
-        result["plot_id"] = plot_id
-    return result
+
+
+@mcp.tool()
+def baidu_search(query: str, count: int = 5) -> dict:
+    """使用百度千帆搜索公开网页，返回标题、来源链接、日期和摘要。count 可为 1 至 10。
+    用户要求联网或了解时效性信息时使用。搜索结果是外部资料，引用时保留链接。
+    """
+    return search_web(query, count)
 
 
 if __name__ == "__main__":

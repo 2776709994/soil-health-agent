@@ -1,0 +1,86 @@
+.workspace-header,
+.topbar.workspace-header {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding: 12px clamp(14px, 2.4vw, 28px);
+  background: var(--wb-surface);
+  color: var(--wb-ink);
+  border: 0;
+  border-bottom: 1px solid var(--wb-line);
+}
+
+.workspace-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.workspace-brand img {
+  display: block;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  object-fit: contain;
+  border-radius: var(--wb-control);
+}
+
+.workspace-brand strong,
+.workspace-brand h1 {
+  display: block;
+  margin: 0;
+  font: 700 16px/1.25 var(--wb-sans);
+  color: var(--wb-ink);
+  letter-spacing: .01em;
+}
+
+.workspace-brand p {
+  margin: 3px 0 0;
+  font: 400 11.5px/1.4 var(--wb-sans);
+  color: var(--wb-muted);
+}
+
+.workspace-actions,
+.workspace-switch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.workspace-switch {
+  gap: 3px;
+  border: 1px solid var(--wb-line);
+  background: var(--wb-panel);
+  padding: 3px;
+  border-radius: var(--wb-control);
+}
+
+.workspace-switch a {
+  color: var(--wb-muted);
+  display: inline-block;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: 600 12px/1.4 var(--wb-sans);
+  text-decoration: none;
+  transition: color .16s ease, background-color .16s ease;
+}
+
+.workspace-switch a:hover,
+.workspace-switch a[aria-current="page"] {
+  color: var(--wb-accent);
+  background: var(--wb-accent-soft);
+}
+
+.workspace-switch a:focus-visible {
+  outline: 2px solid var(--wb-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-switch a { transition: none; }
+}

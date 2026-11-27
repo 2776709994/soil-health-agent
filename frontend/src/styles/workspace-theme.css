@@ -1,0 +1,19 @@
+:root, :host {
+  --wb-bg: #f5f4ec;
+  --wb-surface: #fffefa;
+  --wb-panel: #f9f8f0;
+  --wb-ink: #262e25;
+  --wb-muted: #5e695d;
+  --wb-line: #dbdfd1;
+  --wb-divider: #e9ebdf;
+  --wb-accent: #335b43;
+  --wb-accent-hover: #294a36;
+  --wb-accent-soft: #e6efe4;
+  --wb-soil: #806744;
+  --wb-radius: 12px;
+  --wb-control: 8px;
+  --wb-shadow: 0 2px 8px rgba(41, 59, 43, .05);
+  --wb-focus: #598060;
+  --wb-sans: system-ui, "Microsoft YaHei", "PingFang SC", sans-serif;
+  --wb-mono: "Consolas", "SFMono-Regular", "Menlo", monospace;
+}

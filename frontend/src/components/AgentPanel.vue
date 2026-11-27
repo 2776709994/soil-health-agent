@@ -2,18 +2,19 @@
   <section class="agent-workspace">
     <header class="agent-head">
       <div>
-        <div class="eyebrow">AGENT WORKBENCH</div>
-        <h2>Agent 工作台</h2>
-        <p>读取案例数据、调用工具、生成产物；ESP/SAR/CEC 缺失时会主动要求补测。</p>
+        <h1>Agent 助手</h1>
+        <p>{{ homeScenario ? '来自诊断首页 · ' + scenarioLabel(homeScenario) : '当前使用第五组报告基准情景' }}</p>
       </div>
       <div class="agent-actions">
-        <span class="agent-head-meta">{{ toolCount }} 工具 · 思考 low</span>
+        <span class="agent-head-meta">{{ toolCount }} 次工具调用</span>
         <span class="agent-status" :class="statusClass">{{ agentStatus }}</span>
-        <el-button class="btn-ghost" @click="switchTab('overview')">返回诊断</el-button>
+        <el-button class="btn-ghost" :disabled="exporting" @click="exportPlan">导出两年方案</el-button>
         <el-button class="btn-ghost" @click="newAgentTask">新任务</el-button>
         <el-button v-if="agentRunning" class="btn-danger" @click="cancelAgent">停止</el-button>
       </div>
     </header>
+
+    <p v-if="exportStatus" class="workspace-hint" role="status">{{ exportStatus }}</p>
 
     <div class="agent-main" :style="gridStyle">
       <aside class="agent-pane" :class="{ collapsed: historyCollapsed }">
@@ -53,8 +54,8 @@
           <div class="agent-thread-scroll">
             <div v-if="!agentMessages.length && !agentFinal" class="agent-empty">
               <div class="agent-empty-icon"><app-icon name="flask" :size="26" /></div>
-              <h3>让 Agent 帮你干活</h3>
-              <p>不只是问答：它会读文件、调用工具、执行计算，并把结果写成文件。</p>
+              <h3>你想分析什么？</h3>
+              <p>可以查询报告里的计算口径，也可以让 Agent 核算或生成文件。</p>
               <div class="agent-suggestions">
                 <button
                   v-for="s in suggestions"
@@ -118,7 +119,7 @@
         <div class="agent-composer card">
           <textarea
             v-model="agentPrompt"
-            placeholder="例如：诊断 5 个地块，比较 3 条路线，并写出 outputs/plan.md"
+            placeholder="例如：按第五组报告，比较四条路线的适用条件"
             @keydown.enter.exact.prevent="submit"
           ></textarea>
           <button class="chat-send" :disabled="agentRunning || !agentPrompt.trim()" @click="submit" aria-label="发送任务">
@@ -159,6 +160,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useCaseStore } from '@/stores/useCaseStore'
 import MarkdownView from '@/components/MarkdownView.vue'
+import { downloadGroupReport, readHomeScenario, scenarioLabel } from '@/api/groupScenario'
 
 const store = useCaseStore()
 const {
@@ -180,7 +182,6 @@ const {
   newAgentTask,
   refreshArtifacts,
   openArtifact,
-  switchTab,
   selectAgentSession,
   deleteAgentSession,
   loadAgentSessions,
@@ -188,9 +189,26 @@ const {
 
 const suggestions = [
   '诊断 5 个地块，说明每个地块的主要限制，并给出分地块建议。',
-  '比较 A/B/C 三条路线，核算两年费用、材料与淋洗水，写成 outputs/route-compare.md。',
-  '只生成两年实施与监测计划，写入 outputs/two-year-plan.md，最终回答 200 字摘要，不要重复诊断。',
+  '按第五组报告比较 A 化学、B 有机、C 排水、D 综合，说明各自的适用条件。',
+  '用当前情景生成第五组四路线两年实施与监测计划，给出保存路径和简短摘要。',
 ]
+
+const homeScenario = readHomeScenario()
+const exporting = ref(false)
+const exportStatus = ref('')
+async function exportPlan() {
+  exporting.value = true
+  exportStatus.value = '正在导出方案…'
+  try {
+    await downloadGroupReport({ snapshot: readHomeScenario() })
+    exportStatus.value = '两年方案已生成。'
+    await refreshArtifacts()
+  } catch (err) {
+    exportStatus.value = err.message
+  } finally {
+    exporting.value = false
+  }
+}
 
 const historyCollapsed = ref(false)
 const artifactsCollapsed = ref(false)

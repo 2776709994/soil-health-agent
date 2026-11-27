@@ -1,0 +1,133 @@
+.workspace-page {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: clamp(16px, 3vw, 32px) 0 28px;
+  color: var(--wb-ink);
+  animation: workspace-page-in .18s ease-out;
+}
+
+.workspace-page-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.workspace-page-heading h1 {
+  margin: 0;
+  font: 700 clamp(20px, 3vw, 26px)/1.25 var(--wb-sans);
+}
+
+.workspace-page-heading p, .workspace-hint {
+  margin: 6px 0;
+  color: var(--wb-muted);
+  line-height: 1.55;
+}
+
+.workspace-hint.is-error { color: var(--red); }
+
+.workspace-button, .workspace-search {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-control);
+  background: var(--wb-surface);
+  color: var(--wb-accent);
+  font: inherit;
+}
+
+.workspace-button { cursor: pointer; white-space: nowrap; }
+.workspace-button:hover:not(:disabled) { background: var(--wb-accent-soft); }
+.workspace-button:disabled, .workspace-list-button:disabled { opacity: .62; cursor: default; }
+.workspace-search { margin-bottom: 12px; width: min(340px, 100%); }
+.workspace-search:focus-within { border-color: var(--wb-focus); }
+.workspace-search input { border: 0; background: transparent; color: var(--wb-ink); font: inherit; padding: 0; width: 100%; }
+.workspace-search input:focus-visible { outline: none; }
+
+.workspace-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-radius);
+  box-shadow: var(--wb-shadow);
+}
+
+.workspace-list li + li { border-top: 1px solid var(--wb-divider); }
+.workspace-list li:first-child .workspace-list-button { border-radius: calc(var(--wb-radius) - 1px) calc(var(--wb-radius) - 1px) 0 0; }
+.workspace-list li:last-child .workspace-list-button { border-radius: 0 0 calc(var(--wb-radius) - 1px) calc(var(--wb-radius) - 1px); }
+
+.workspace-list-button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--wb-ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color .16s ease;
+}
+
+.workspace-list-button:hover:not(:disabled),
+.workspace-list-button[aria-pressed="true"] { background: var(--wb-accent-soft); }
+
+.workspace-file-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: var(--wb-control);
+  background: var(--wb-panel);
+  color: var(--wb-accent);
+}
+
+.workspace-list-text { min-width: 0; flex: 1; }
+.workspace-list-text strong, .workspace-list-text small { display: block; overflow-wrap: anywhere; }
+.workspace-list-text small { color: var(--wb-muted); margin-top: 4px; line-height: 1.4; }
+.workspace-list-status { color: var(--wb-accent); font-size: 11px; white-space: nowrap; }
+
+.workspace-blank {
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  min-height: 160px;
+  padding: 20px;
+  color: var(--wb-muted);
+  background: var(--wb-surface);
+  border: 1px dashed var(--wb-line);
+  border-radius: var(--wb-radius);
+}
+
+.library-grid { display: grid; grid-template-columns: minmax(170px, 240px) minmax(0, 1fr); align-items: start; gap: 14px; }
+.library-preview {
+  min-width: 0;
+  padding: clamp(12px, 2.3vw, 22px);
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-radius);
+  box-shadow: var(--wb-shadow);
+}
+.library-preview .markdown-body { color: var(--wb-ink); font-size: 13px; }
+.library-preview .markdown-body :is(h1,h2,h3) { font-family: var(--wb-sans); color: var(--wb-ink); }
+.library-preview .markdown-body th { background: var(--wb-panel); }
+.library-preview .markdown-body table { font-size: 12px; }
+
+@keyframes workspace-page-in { from { opacity: .55; transform: translateY(3px); } }
+
+@media (max-width: 680px) {
+  .library-grid { grid-template-columns: minmax(0, 1fr); }
+  .workspace-list-button { gap: 7px; padding: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-page { animation: none; }
+  .workspace-list-button { transition: none; }
+}

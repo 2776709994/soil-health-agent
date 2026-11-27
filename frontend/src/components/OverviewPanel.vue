@@ -4,11 +4,16 @@
       <div class="insight-icon"><app-icon name="alert" :size="18" /></div>
       <div class="insight-text">
         <strong>诊断提示</strong>
-        S04/S05 排水受限；ESP/SAR/CEC 缺失，钠化暂不可判定。建议先补测，再决定是否采用 C 路线。
+        {{ decision || '尚未得到分析结果。' }}
       </div>
       <button class="link-btn" @click="openTestPlan">
         查看补测建议 <app-icon name="arrowRight" :size="13" />
       </button>
+    </div>
+
+    <div v-if="constraintIssues.length" class="note-band warn-band">
+      <app-icon name="alert" :size="16" />
+      待调整约束：{{ constraintIssues.join('；') }}
     </div>
 
     <section class="card table-card">
@@ -60,8 +65,8 @@
               >
                 <template v-if="row.kind === 'ece'">
                   <span class="ece-cell" :class="'salt-' + p.saltKey">
-                    <b>{{ p.ece.toFixed(1) }}</b>
-                    <span class="mini-tag">{{ p.saltClass }}</span>
+                    <b>{{ num(p.ece, 1) }}</b>
+                    <span class="mini-tag">{{ p.salt_class }}</span>
                   </span>
                 </template>
                 <template v-else-if="row.kind === 'tag'">
@@ -79,7 +84,8 @@
 
       <footer class="table-foot">
         <span>ECe 为 25℃饱和糊状土浸提液电导率；pH 为土:水=1:2.5。</span>
-        <span>钠化：5 个地块均待测（ESP/SAR/CEC 缺失）。</span>
+        <span v-if="water">LR={{(water.LR * 100).toFixed(1)}}% 为灌溉水淋洗比例，不是亩均水量。</span>
+        <span v-else>缺少有效分析结果。</span>
       </footer>
     </section>
 
@@ -111,7 +117,7 @@
         </header>
         <e-chart :option="yieldOption" height="214px" />
         <div class="chart-legend">
-          <span>用于诊断，不是产量预测</span>
+          <span>用于诊断，不是产量预测；EC 方法不符时显示为空</span>
         </div>
       </section>
     </div>
@@ -123,6 +129,6 @@ import { storeToRefs } from 'pinia'
 import { useCaseStore } from '@/stores/useCaseStore'
 
 const store = useCaseStore()
-const { plots, selectedPlot, tableRows, eceOption, yieldOption } = storeToRefs(store)
-const { selectPlot, openCalc, openTestPlan } = store
+const { plots, selectedPlot, tableRows, eceOption, yieldOption, decision, constraintIssues, water } = storeToRefs(store)
+const { selectPlot, openCalc, openTestPlan, num } = store
 </script>

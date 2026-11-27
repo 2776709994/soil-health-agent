@@ -10,10 +10,6 @@ $apiPort = 8000
 $mcpPort = 8100
 $webPort = 8080
 
-if (-not $env:MINIMAX_API_KEY) {
-    Write-Host '请先设置 $env:MINIMAX_API_KEY，再运行本脚本。' -ForegroundColor Yellow
-    exit 1
-}
 if (-not (Test-Path $nginx)) {
     Write-Host "未找到 Nginx：$nginx" -ForegroundColor Red
     exit 1
