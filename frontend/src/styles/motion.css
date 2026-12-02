@@ -1,0 +1,200 @@
+/* 动效层：只做 transform / opacity，避免重排；
+   全部可被 prefers-reduced-motion 与打印媒体关闭。 */
+
+:root {
+  --motion-ease: cubic-bezier(.22, .8, .28, 1);
+  --motion-spring: cubic-bezier(.34, 1.32, .46, 1);
+  --motion-fast: .16s;
+  --motion-base: .34s;
+}
+
+/* ---------- 关键帧 ---------- */
+@keyframes soil-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes soil-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes value-pop {
+  0% { opacity: .3; transform: translateY(5px) scale(.965); }
+  55% { opacity: 1; transform: translateY(0) scale(1.015); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes chip-pop {
+  0% { transform: scale(.9); }
+  100% { transform: none; }
+}
+@keyframes bar-grow {
+  from { transform: scaleX(0); opacity: .4; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+@keyframes line-in {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes dot-pulse {
+  0%, 100% { opacity: .3; transform: scale(.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+@keyframes sheen {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(220%); }
+}
+@keyframes value-fade {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+@keyframes leaf-sway {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(5deg); }
+}
+
+/* ---------- 首屏入场 ---------- */
+.soil-intro > div:first-child { animation: soil-rise .5s var(--motion-ease) both; }
+.soil-intro > .soil-intro-mode { animation: soil-rise .5s .09s var(--motion-ease) both; }
+.soil-jumps { animation: soil-fade .55s .14s ease both; }
+
+.soil-intro { position: relative; }
+.soil-intro::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, #7a5c43, #b79b78 45%, #2e6b4f 78%, transparent);
+  opacity: .5;
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: line-in .9s .2s var(--motion-ease) forwards;
+  pointer-events: none;
+}
+
+.soil-context svg { animation: leaf-sway 5.5s ease-in-out 1.2s infinite; transform-origin: 50% 60%; }
+
+/* ---------- 滚动进入 ---------- */
+.soil-dashboard [data-reveal] {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity .5s var(--motion-ease), transform .5s var(--motion-ease);
+  transition-delay: calc(var(--reveal-i, 0) * 45ms);
+  will-change: opacity, transform;
+}
+.soil-dashboard [data-reveal].is-in {
+  opacity: 1;
+  transform: none;
+  will-change: auto;
+}
+
+/* ---------- 面板与卡片 ---------- */
+.soil-panel { transition: box-shadow .24s var(--motion-ease), border-color .24s var(--motion-ease); }
+.soil-results > .soil-panel:hover { border-color: #cdbb9f; }
+.soil-inputs { transition: box-shadow .24s var(--motion-ease); }
+.soil-inputs.is-stuck {
+  box-shadow: 0 2px 6px rgba(60, 45, 20, .05), 0 18px 34px -24px rgba(60, 45, 20, .45);
+  border-right-color: #d6c4a8;
+}
+
+/* ---------- 数值变化 ---------- */
+.soil-kpis strong { display: inline-block; animation: value-pop .44s var(--motion-spring) both; }
+.soil-kpis > div { transition: background-color .2s var(--motion-ease); }
+.soil-kpis > div:hover { background-color: #fbf7ee; }
+
+.soil-bar-track i { transform-origin: left center; animation: bar-grow .85s var(--motion-ease) both; }
+.soil-bar-track i.soil-bar-forecast { animation-delay: .12s; }
+
+/* ---------- 按钮与控件 ---------- */
+.soil-dashboard :is(button, .soil-segment button, .soil-presets button) {
+  transition: transform var(--motion-fast) var(--motion-ease),
+    background-color .18s var(--motion-ease), color .18s var(--motion-ease),
+    border-color .18s var(--motion-ease), box-shadow .18s var(--motion-ease);
+}
+.soil-dashboard button:active:not(:disabled) { transform: scale(.97); }
+
+.soil-primary:not(:disabled) { box-shadow: 0 1px 2px rgba(46, 107, 79, .18); }
+.soil-primary:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 10px 20px -12px rgba(46, 107, 79, .75); }
+.soil-secondary:not(:disabled):hover { transform: translateY(-1px); }
+
+.soil-presets button[aria-pressed="true"],
+.soil-plot-buttons button[aria-pressed="true"],
+.soil-segment button[aria-pressed="true"] { animation: chip-pop .28s var(--motion-spring); }
+
+/* 分析中：按钮扫光 + 状态点呼吸 */
+.soil-actions.is-busy .soil-primary { position: relative; overflow: hidden; }
+.soil-actions.is-busy .soil-primary::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 42%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .38), transparent);
+  animation: sheen 1.15s linear infinite;
+  pointer-events: none;
+}
+.soil-help.is-busy::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--soil-green);
+  vertical-align: 1px;
+  animation: dot-pulse 1s ease-in-out infinite;
+}
+
+/* ---------- 表格与折叠 ---------- */
+.soil-table tbody tr { transition: background-color .16s var(--motion-ease); }
+.soil-table tbody tr:hover { background-color: #fbf7ee; }
+.soil-table th, .soil-table td { transition: color .18s var(--motion-ease); }
+.soil-state { transition: background-color .2s var(--motion-ease), color .2s var(--motion-ease); }
+
+.soil-details summary { display: flex; align-items: center; gap: 6px; list-style: none; }
+.soil-details summary::-webkit-details-marker { display: none; }
+.soil-details summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-inline-start: auto;
+  border-right: 1.6px solid currentColor;
+  border-bottom: 1.6px solid currentColor;
+  transform: rotate(45deg) translateY(-1px);
+  transition: transform .22s var(--motion-ease);
+}
+.soil-details[open] > summary::after { transform: rotate(-135deg) translateY(-1px); }
+
+/* ---------- 链接 ---------- */
+.soil-actions a, .soil-quiet, .soil-jumps a { transition: color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease); }
+.soil-jumps a:hover { transform: translateY(-1px); }
+.soil-quiet:hover svg, .soil-jumps a:hover { color: var(--soil-dark); }
+.soil-quiet svg { transition: transform .4s var(--motion-ease); }
+.soil-quiet:hover svg { transform: rotate(-38deg); }
+
+/* ---------- 降低动效与打印 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  /* 只保留「淡入 / 变色」反馈，去掉所有位移与缩放 */
+  .soil-dashboard .soil-intro > div,
+  .soil-dashboard .soil-intro > .soil-intro-mode,
+  .soil-dashboard .soil-jumps,
+  .soil-dashboard .soil-context svg,
+  .soil-dashboard .soil-bar-track i { animation: none !important; }
+  .soil-dashboard .soil-intro::after { animation: none !important; transform: scaleX(1); }
+  .soil-dashboard .soil-actions.is-busy .soil-primary::after { display: none; }
+  .soil-dashboard button:active:not(:disabled),
+  .soil-dashboard .soil-primary:not(:disabled):hover,
+  .soil-dashboard .soil-secondary:not(:disabled):hover,
+  .soil-dashboard .soil-jumps a:hover { transform: none !important; }
+  .soil-dashboard [data-reveal] { transform: none !important; transition: opacity .25s linear; }
+  .soil-dashboard .soil-kpis strong { animation: value-fade .26s ease both; }
+}
+
+@media print {
+  .soil-dashboard *,
+  .soil-dashboard *::before,
+  .soil-dashboard *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .soil-dashboard [data-reveal] { opacity: 1; transform: none; }
+  .soil-intro::after { display: none; }
+}

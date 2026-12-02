@@ -31,6 +31,20 @@ const syncTopHeight = () => {
   const h = Math.round(el.getBoundingClientRect().height)
   if (h > 0) document.documentElement.style.setProperty('--soil-top-h', h + 'px')
 }
+// 动效：结果面板滚动进入；输入栏吸顶时加深投影
+let revealObserver
+let stuckFrame = 0
+const syncStuck = () => {
+  stuckFrame = 0
+  const panel = document.querySelector('.soil-inputs')
+  if (!panel) return
+  const headerH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--soil-top-h')) || 64
+  panel.classList.toggle('is-stuck', panel.getBoundingClientRect().top <= headerH + 11)
+}
+const onScroll = () => {
+  if (stuckFrame) return
+  stuckFrame = window.requestAnimationFrame(syncStuck)
+}
 onMounted(() => {
   syncTopHeight()
   const el = document.querySelector('.soil-top')
@@ -39,10 +53,34 @@ onMounted(() => {
     topObserver.observe(el)
   }
   window.addEventListener('resize', syncTopHeight)
+
+  if ('IntersectionObserver' in window) {
+    // 只为视口下方的面板启用进入动效，首屏内容不闪烁
+    const targets = Array.from(document.querySelectorAll('.soil-results > .soil-panel'))
+      .filter(node => node.getBoundingClientRect().top > window.innerHeight * 0.92)
+    targets.forEach((node, index) => {
+      node.dataset.reveal = ''
+      node.style.setProperty('--reveal-i', String(index % 4))
+    })
+    revealObserver = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return
+        entry.target.classList.add('is-in')
+        if (revealObserver) revealObserver.unobserve(entry.target)
+      })
+    }, { rootMargin: '0px 0px -6% 0px', threshold: 0.02 })
+    targets.forEach(node => revealObserver.observe(node))
+  }
+
+  syncStuck()
+  window.addEventListener('scroll', onScroll, { passive: true })
 })
 onUnmounted(() => {
   if (topObserver) topObserver.disconnect()
+  if (revealObserver) revealObserver.disconnect()
+  if (stuckFrame) window.cancelAnimationFrame(stuckFrame)
   window.removeEventListener('resize', syncTopHeight)
+  window.removeEventListener('scroll', onScroll)
 })
 
 window.soilAnalysisSnapshot = () => snapshot.value
@@ -368,12 +406,12 @@ const checkCount = computed(() => checks.value.filter(check => check.pass).lengt
                   </tr></tbody>
                 </table>
               </div>
-              <div class="soil-actions">
+              <div class="soil-actions" :class="{ 'is-busy': analyzing }">
                 <button type="button" class="soil-primary" :disabled="analyzing || result.halted.input" @click="analyze"><AppIcon name="chat" :size="16" />{{ analyzing ? '分析中…' : '重新分析' }}</button>
                 <button type="button" class="soil-secondary" :disabled="exporting || result.halted.input" @click="exportReport"><AppIcon name="download" :size="16" />{{ exporting ? '导出中…' : exportLabel }}</button>
                 <a :href="reportUrl">诊断记录</a>
               </div>
-              <p v-if="message || stale || analyzing" class="soil-help" role="status">{{ analyzing ? 'Agent 正在分析提交时的条件。' : message }} {{ stale ? '条件已变化，下方为上一组条件的分析。' : '' }}</p>
+              <p v-if="message || stale || analyzing" class="soil-help" :class="{ 'is-busy': analyzing }" role="status">{{ analyzing ? 'Agent 正在分析提交时的条件。' : message }} {{ stale ? '条件已变化，下方为上一组条件的分析。' : '' }}</p>
               <section v-if="modelResult" class="soil-agent-answer" aria-labelledby="answer-heading">
                 <h3 id="answer-heading">Agent 分析</h3><p>{{ modelResult.answer.summary }}</p>
                 <div class="soil-answer-grid" v-if="modelResult.answer.sections">
