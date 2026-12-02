@@ -16,7 +16,7 @@ Set-Location ..
 python -B -m deploy.demo --dist $soilDemoDist
 ```
 
-打开 `http://127.0.0.1:8080/` 使用组长的独立水盐工作台（来源为仓库根目录的 `soil-agent.html`）。Agent 对话入口为 `http://127.0.0.1:8080/agent.html`。默认模型为讯飞星火（`spark-x2.6`）。通过 Agent 工作台的「设置」可填写本机 API Key、新增 OpenAI 兼容 Provider 或更换默认项。需要 Agent 对话时请确认 DSH 运行时已安装。页面水盐表支持独立计算，「重新分析」用默认 Provider 生成本次方案说明。
+打开 `http://127.0.0.1:8080/` 进入 Vue 诊断工作台。需要离线核算时，可在项目目录中双击 `soil-agent.html`。Agent 对话入口为 `http://127.0.0.1:8080/agent.html`。默认模型为讯飞星火（`spark-x2.6`）。通过 Agent 工作台的「设置」可填写本机 API Key、新增 OpenAI 兼容 Provider 或更换默认项。需要 Agent 对话时请确认 DSH 运行时已安装。页面水盐表支持独立计算，「重新分析」用默认 Provider 生成本次方案说明。
 
 百度搜索使用千帆 API Key，可在本机「Agent 工作台 → 设置 → 百度搜索」保存，也可在启动前设置环境变量 BAIDU_API_KEY。Agent 需要外部资料时调用 baidu_search，返回来源链接和摘要。
 

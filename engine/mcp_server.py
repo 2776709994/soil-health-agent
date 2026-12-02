@@ -23,7 +23,9 @@ from .rules import qc, diagnose_all
 from .workbench import analyze_case
 from .routes import route_compare
 from .report import write_report
-from .group_workbench import SCENARIO_HEADER, baseline_snapshot, group_comparison, load_snapshot, write_group_report
+from .group_workbench import (
+    SCENARIO_HEADER, analysis_sections, baseline_snapshot, group_comparison, load_snapshot, write_group_report,
+)
 
 mcp = FastMCP(
     "soil-health-engine",
@@ -135,14 +137,17 @@ def _mcp_group_scenario(ctx: Context | None, scenario: str, inputs: dict | None)
 
 @mcp.tool()
 def soil_analyze_case(inputs: dict[str, Any] | None = None, ctx: Context = None) -> dict[str, Any]:
-    """读取诊断首页当前绑定情景，返回质控、地块水盐、四条路线和费用。无绑定时用第五组基准。
+    """读取绑定情景，返回优化版流程、质控、选中地块、候选路线、工程约束、监测与四段式输出。
 
-    inputs 只用于显式兼容旧三路线工作台。不在第五组情景中填写该参数。
+    无绑定时用第五组基准。inputs 只用于显式兼容旧三路线工作台。
     """
     try:
         snapshot = _mcp_group_scenario(ctx, "base", inputs)
         if snapshot is not None:
-            return {**group_comparison(snapshot), "plots": snapshot.plots, "totals": snapshot.totals, "qc": snapshot.qc}
+            return {
+                **group_comparison(snapshot), "plots": snapshot.plots, "totals": snapshot.totals, "qc": snapshot.qc,
+                "sections": analysis_sections(snapshot).model_dump(),
+            }
         result = analyze_case(**inputs)
     except ValueError as exc:
         return {"status": "invalid", "message": str(exc)}
@@ -168,7 +173,7 @@ def soil_compare_routes(
 def soil_write_report(
     kind: str = "two_year_plan", scenario: str = "base", inputs: dict[str, Any] | None = None, ctx: Context = None,
 ) -> dict[str, Any]:
-    """按当前绑定情景生成第五组四路线两年方案或摘要，返回 outputs/ 下的文件路径。
+    """按当前情景导出第五组两年方案或摘要。D3 未通过时导出条件性诊断和调整建议。
 
     无绑定时使用第五组 base 或 reduced。inputs 仅用于旧工作台的显式兼容。
     """
@@ -176,8 +181,11 @@ def soil_write_report(
         snapshot = _mcp_group_scenario(ctx, scenario, inputs)
         if snapshot is None:
             return write_report(kind, scenario=scenario, inputs=inputs)
+        if snapshot.halted.get("input"):
+            return {"status": "invalid", "message": "本次输入未通过质控，请修正后重新导出。"}
         report = write_group_report(snapshot, kind)
         return {"relative_path": report["relative_path"], "filename": report["filename"],
+                "conditional": report["conditional"],
                 "note": group_comparison(snapshot)["decision"]}
     except ValueError as exc:
         return {"status": "invalid", "message": str(exc)}

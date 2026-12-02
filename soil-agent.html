@@ -232,6 +232,20 @@
   .qc-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
   .qc-list li{display:flex;gap:9px;align-items:flex-start;font-size:12.5px;padding:7px 10px;border-radius:6px;background:#FBF8F2;border:1px solid #EFE7DA}
   .qc-list li .badge{flex:0 0 auto;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;margin-top:1px}
+  .workflow-source{margin:4px 0 8px;font-size:12px;color:var(--muted)}
+  .input-qc{padding:10px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:8px;background:#FBF8F2}
+  .input-qc h3{font-size:13px;margin:0 0 4px}
+  .input-qc p{margin:0;font-size:12.5px}
+  .input-qc[data-invalid]{border-color:var(--red);background:var(--red-soft)}
+  .input-qc .qc-list:not(:empty){margin-top:8px}
+  #soilInputs [aria-invalid="true"]{border:2px solid var(--red);background:var(--red-soft)}
+  .data-table tr[data-selected]{background:var(--green-soft)}
+  #h-four{margin:14px 0 8px;font-size:14px}
+  .qc-field-link{border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;text-decoration:underline;padding:0}
+  .candidate-list{display:grid;gap:6px;padding-left:20px;margin:0;font-size:13px}
+  .monitor-form{display:flex;flex-wrap:wrap;gap:9px;align-items:end}
+  .monitor-form label{display:grid;gap:3px;font-size:12px}
+  .monitor-form select,.monitor-form input{max-width:125px;min-height:32px}
   .test-row{display:grid;grid-template-columns:52px 1fr;gap:10px;padding:9px 0;border-bottom:1px solid #F0E9DC}
   .test-row:last-child{border-bottom:0}
   .test-row .tid{font-family:var(--mono);font-weight:700;font-size:12px;color:var(--soil-dark)}
@@ -306,18 +320,23 @@
 </header>
 
 <main>
-  <section class="summary" id="kpiRow" aria-label="关键结论"></section>
 
   <div class="workspace">
-    <aside class="panel inputs" aria-label="输入与参数">
+    <aside class="panel inputs" id="soilInputs" aria-label="输入与参数">
       <div class="panel-h">
         <h2>输入数据</h2>
         <span class="hint" id="modeHint">情景模式：含学生模拟参数</span>
       </div>
       <div class="panel-b">
+        <section class="input-qc" aria-labelledby="qcHeading">
+          <h3 id="qcHeading">输入质控</h3>
+          <p id="qcStatus" role="status"></p>
+          <ul class="qc-list" id="qcList"></ul>
+        </section>
+
         <div class="scroll-x">
           <table class="grid" id="plotTable">
-            <caption class="sr-only">地块实测与情景参数，可直接编辑</caption>
+            <caption class="sr-only">教师给定值的情景副本与学生模拟参数</caption>
             <thead>
               <tr>
                 <th scope="col">地块</th><th scope="col">亩</th><th scope="col">pH</th>
@@ -330,14 +349,14 @@
                 <th scope="col">ESP<br><span class="unit">%</span></th>
                 <th scope="col">SAR</th>
                 <th scope="col">目标ECe</th>
-                <th scope="col">排盐浓度</th>
+                <th scope="col">排盐浓度<br><span class="unit">采用排水措施后</span></th>
               </tr>
             </thead>
             <tbody></tbody>
           </table>
         </div>
         <p style="font-size:11px;color:var(--muted);margin-top:7px">
-          蓝色列（CEC/ESP/SAR/目标ECe/排盐浓度）为学生模拟参数，严格模式下停用。
+          01 教师原始数据为只读基准，这里的改动只写入情景副本。蓝色列来自 02 学生模拟参数，严格模式下停用。
         </p>
 
         <div class="param-grid" id="paramGrid" style="margin-top:14px"></div>
@@ -350,31 +369,9 @@
     </aside>
 
     <div class="results">
-      <section class="section" aria-labelledby="h-diag">
-        <header>
-          <h2 id="h-diag">分地块诊断</h2>
-          <span class="note">点击地块查看四段式输出</span>
-        </header>
-        <div class="section-b">
-          <div class="plot-strip" id="plotStrip"></div>
-          <div class="scroll-x" style="margin-top:14px">
-            <table class="data-table" id="diagTable">
-              <caption class="sr-only">各地块限制因素与证据等级</caption>
-              <thead>
-                <tr>
-                  <th scope="col" class="l">地块</th><th scope="col">ECe</th><th scope="col">相对产量</th>
-                  <th scope="col">盐化分级</th><th scope="col">碱化</th><th scope="col">容重</th>
-                  <th scope="col">有机质</th><th scope="col" class="l">主限制</th><th scope="col" class="l">次限制</th>
-                  <th scope="col" class="l">证据等级</th>
-                </tr>
-              </thead>
-              <tbody></tbody>
-            </table>
-          </div>
-          <p class="boundary" style="margin-top:12px">
-            <strong>诊断口径：</strong>先按单项指标判等级（ECe &lt;2 非盐化、2–4 轻度、4–8 中度、&gt;8 重度；ESP ≤10 非碱化、10–15 轻度、15–30 中度、&gt;30 重度；容重 &gt;1.45 受阻、&gt;1.5 严重受阻），再按 R13 优先级取权重前 2 项作为主限制。不使用综合指数，避免把不同性质的问题折算成一个不可解释的分数。
-          </p>
-        </div>
+      <section class="section" aria-labelledby="h-candidates">
+        <header><h2 id="h-candidates">初选改良路线</h2></header>
+        <div class="section-b" id="routeCandidates"></div>
       </section>
 
       <section class="section" aria-labelledby="h-water">
@@ -392,7 +389,7 @@
                   <th scope="col">盐库<span class="unit"> kg/亩</span></th><th scope="col">LR</th>
                   <th scope="col">Wm<span class="unit"> m³/亩</span></th><th scope="col">Wr<span class="unit"> m³/亩</span></th>
                   <th scope="col">W<span class="unit"> m³/亩</span></th><th scope="col">净排盐<span class="unit"> kg/亩·a</span></th>
-                  <th scope="col">两年后ECe</th><th scope="col">达标</th>
+                  <th scope="col">两年后 ECe</th><th scope="col">预测到线</th><th scope="col">完整供水</th><th scope="col">设计达标</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -400,29 +397,6 @@
             </table>
           </div>
           <p class="boundary" id="waterBoundary"></p>
-        </div>
-      </section>
-
-      <section class="section" aria-labelledby="h-four">
-        <header>
-          <h2 id="h-four">四段式输出 · <span id="fourPlot">S05</span></h2>
-          <span class="note">依据 / 计算 / 限制 / 下一步</span>
-        </header>
-        <div class="section-b">
-          <div class="four" id="fourBox"></div>
-        </div>
-      </section>
-
-      <section class="section" aria-labelledby="h-scheme">
-        <header>
-          <h2 id="h-scheme">改良路线比较</h2>
-          <span class="note">同一套水盐函数，仅改变措施组合</span>
-        </header>
-        <div class="section-b">
-          <div class="scheme-grid" id="schemeGrid"></div>
-          <p class="boundary" id="schemeBoundary">
-            <strong>口径说明：</strong>四条路线均按统一费用边界核算（材料、运输、施工、监测、水费、人工及 10% 预备费），与报告表 9 的差异来自费用边界取值，不影响路线排序结论。
-          </p>
         </div>
       </section>
 
@@ -448,10 +422,64 @@
         </div>
       </section>
 
-      <details class="block" id="qcBlock">
-        <summary>输入质控记录 <span id="qcCount" style="font-weight:400;color:var(--muted);font-size:12px"></span></summary>
-        <div class="inner"><ul class="qc-list" id="qcList"></ul></div>
-      </details>
+      <section class="section" aria-labelledby="h-scheme">
+        <header>
+          <h2 id="h-scheme">工程约束与路线比较</h2>
+          <span class="note">核对供水、预算、物料与排水前提</span>
+        </header>
+        <div class="section-b">
+          <div class="summary" id="kpiRow" aria-label="关键结论"></div>
+          <div class="scheme-grid" id="schemeGrid"></div>
+          <p class="boundary" id="schemeBoundary">
+            <strong>口径说明：</strong>四条路线均按统一费用边界核算（材料、运输、施工、监测、水费、人工及 10% 预备费），与报告表 9 的差异来自费用边界取值，不影响路线排序结论。
+          </p>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="h-diag">
+        <header>
+          <h2 id="h-diag">分地块诊断与建议</h2>
+          <span class="note">选择地块查看建议</span>
+        </header>
+        <div class="section-b">
+          <div class="plot-strip" id="plotStrip"></div>
+          <h3 id="h-four">地块建议 · <span id="fourPlot" aria-live="polite">S05</span></h3>
+          <div class="four" id="fourBox"></div>
+          <div class="scroll-x" style="margin-top:14px">
+            <table class="data-table" id="diagTable">
+              <caption class="sr-only">各地块限制因素与证据等级</caption>
+              <thead>
+                <tr>
+                  <th scope="col" class="l">地块</th><th scope="col">ECe</th><th scope="col">相对产量</th>
+                  <th scope="col">盐化分级</th><th scope="col">碱化</th><th scope="col">容重</th>
+                  <th scope="col">有机质</th><th scope="col" class="l">主限制</th><th scope="col" class="l">次限制</th>
+                  <th scope="col" class="l">证据等级</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="boundary" style="margin-top:12px">
+            <strong>诊断口径：</strong>先按单项指标判级。规则 R13 按数据可信、排水、盐分、碱化、结构、肥力的顺序确定主次限制。缺失或异常数据按质控记录处理。
+          </p>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="h-monitor">
+        <header><h2 id="h-monitor">两年监测与重算</h2></header>
+        <div class="section-b">
+          <p class="workflow-source">第一年建立基线并记录灌排条件，第二年对照 ECe 目标和资源约束复核。终期未达标时更新实测值并重新诊断。</p>
+          <details>
+            <summary>录入第二年监测值</summary>
+            <form class="monitor-form" id="monitorForm">
+              <label>监测地块<select name="plot"></select></label>
+              <label>实测 ECe（dS/m）<input name="ece" type="number" min="0" max="50" step="any" required></label>
+              <button type="submit" class="btn">更新地块并重新诊断</button>
+            </form>
+            <p class="workflow-source" id="monitorStatus" role="status">录入 25 ℃ 饱和糊状土浸提液的实测值，更新情景副本并重跑质控与诊断。</p>
+          </details>
+        </div>
+      </section>
 
       <details class="block" id="testBlock">
         <summary>六组测试与复现</summary>
@@ -470,6 +498,7 @@
       <details class="block">
         <summary>规则库（14 条）</summary>
         <div class="inner">
+          <p class="workflow-source" id="ruleLog"></p>
           <div class="scroll-x">
             <table class="rule-table">
               <caption class="sr-only">智能体内置专业规则</caption>
@@ -503,256 +532,16 @@
   盐碱化耕地土壤健康诊断与精准改良智能体 · 规则型内核，不依赖外部模型与密钥 · 全部数字可在页面内逐项复算
 </footer>
 
+<script src="./engine/group-calculator.js"></script>
 <script>
 (function(){
   'use strict';
 
-  var K = 0.64;          // EC→TDS，g/L per dS/m
-  var SALT = 0.32;       // 盐分换算，g/kg per dS/m
-  var HA_MU = 15;        // 1 公顷 = 15 亩
-
-  var DEFAULT_PLOTS = [
-    {id:'S01', area:40, pH:8.5, ECe:2.1, OM:15, BD:1.35, germ:82, drain:'较好', CEC:12, ESP:6,  SAR:4,  target:2.0, ECd:12},
-    {id:'S02', area:40, pH:8.8, ECe:3.2, OM:12, BD:1.42, germ:72, drain:'一般', CEC:13, ESP:12, SAR:7,  target:2.2, ECd:10},
-    {id:'S03', area:40, pH:9.0, ECe:4.0, OM:10, BD:1.48, germ:61, drain:'一般', CEC:14, ESP:20, SAR:12, target:2.5, ECd:10},
-    {id:'S04', area:40, pH:9.3, ECe:5.0, OM:8,  BD:1.54, germ:48, drain:'较差', CEC:15, ESP:30, SAR:18, target:3.0, ECd:12},
-    {id:'S05', area:40, pH:9.5, ECe:5.8, OM:6,  BD:1.60, germ:36, drain:'较差', CEC:16, ESP:40, SAR:25, target:3.5, ECd:12}
-  ];
-
-  var DEFAULT_PARAMS = {
-    waterCap:40, budget:60, ET:550, ECw:0.8,
-    gypsumPrice:260, organicPrice:620,
-    straw:80, manure:100, purchased:200,
-    ecMethod:'saturated',     // saturated | unknown
-    gypsumPure:0.85,
-    transportRate:1.2,
-    laborRate:52,
-    compostYield:0.5
-  };
-
-  var state = {
-    mode:'scenario',
-    plots: clone(DEFAULT_PLOTS),
-    params: clone(DEFAULT_PARAMS),
-    selected:'S05'
-  };
-
-  function clone(o){ return JSON.parse(JSON.stringify(o)); }
-  function num(v, d){ var n = Number(v); return isFinite(n) ? n.toFixed(d===undefined?1:d) : '—'; }
+  var {createDraft, restoreDraft, compute, scenarioSnapshot, runChecks, clone, DEFAULT_PLOTS, DEFAULT_PARAMS, SIMULATION_CHECKS} = globalThis.SoilGroupCalculator;
+  var state = createDraft();
+  var MONITOR_HELP = '录入 25 ℃ 饱和糊状土浸提液的实测值，更新情景副本并重跑质控与诊断。';
+  function num(v, d){ return Number.isFinite(v) ? v.toFixed(d===undefined?1:d) : '—'; }
   function yuan(v){ return Math.round(v).toLocaleString('zh-CN'); }
-
-  /* ================= 计算核心 ================= */
-  function compute(s){
-    var p = s.params;
-    var strict = s.mode === 'strict';
-    var ecKnown = p.ecMethod === 'saturated';
-    var ETm3 = p.ET / 1000 * 666.67;
-    var out = {plots:[], qc:[], halted:{salinity:!ecKnown, gypsum:strict}, strict:strict};
-
-    s.plots.forEach(function(pl){
-      var r = {
-        id:pl.id, area:pl.area, pH:pl.pH, ECe:pl.ECe, OM:pl.OM, BD:pl.BD,
-        germ:pl.germ, drain:pl.drain, target:pl.target, ECd:pl.ECd
-      };
-
-      // --- 质控 ---
-      if (!(pl.pH >= 3 && pl.pH <= 11)) out.qc.push({level:'bad', text:pl.id+'：pH='+pl.pH+' 超出 3–11，按异常值处理'});
-      if (!(pl.ECe >= 0 && pl.ECe <= 50)) out.qc.push({level:'bad', text:pl.id+'：ECe='+pl.ECe+' 超出 0–50 dS/m，按异常值处理'});
-      if (!(pl.OM >= 0 && pl.OM <= 100)) out.qc.push({level:'bad', text:pl.id+'：有机质='+pl.OM+' 超出 0–100 g/kg'});
-      if (!(pl.BD >= 0.8 && pl.BD <= 1.9)) out.qc.push({level:'bad', text:pl.id+'：容重='+pl.BD+' 超出 0.8–1.9 g/cm³'});
-      if (!(pl.germ >= 0 && pl.germ <= 100)) out.qc.push({level:'bad', text:pl.id+'：出苗率='+pl.germ+' 超出 0–100%'});
-
-      // --- 诊断 ---
-      r.yr = Math.max(0, Math.min(100, 100 - 12 * (pl.ECe - 1.7)));
-      r.salClass = pl.ECe < 2 ? '非盐化' : (pl.ECe < 4 ? '轻度' : (pl.ECe < 8 ? '中度' : '重度'));
-      r.salLevel = pl.ECe < 2 ? 0 : (pl.ECe < 4 ? 1 : (pl.ECe < 8 ? 2 : 3));
-
-      var esp = strict ? null : pl.ESP;
-      var cec = strict ? null : pl.CEC;
-      r.esp = esp; r.cec = cec;
-      if (esp === null) {
-        r.alkali = '疑似';
-        r.alkaliLevel = 1;
-      } else if (esp > 30) { r.alkali = '重度'; r.alkaliLevel = 3; }
-      else if (esp > 15) { r.alkali = '中度'; r.alkaliLevel = 2; }
-      else if (esp > 10) { r.alkali = '轻度'; r.alkaliLevel = 1; }
-      else { r.alkali = '非碱化'; r.alkaliLevel = 0; }
-
-      r.structClass = pl.BD > 1.5 ? '严重受阻' : (pl.BD > 1.45 ? '受阻' : '正常');
-      r.structLevel = pl.BD > 1.5 ? 2 : (pl.BD > 1.45 ? 1 : 0);
-      r.fertClass = pl.OM >= 25 ? '高' : pl.OM >= 20 ? '较高' : pl.OM >= 15 ? '中' : pl.OM >= 10 ? '较低' : '低';
-      r.fertLevel = pl.OM >= 20 ? 0 : pl.OM >= 15 ? 1 : pl.OM >= 10 ? 2 : 3;
-
-      // --- 主限制因子（R13 优先级）---
-      var lim = [];
-      if (pl.drain === '较差') lim.push({k:'排水', w:100});
-      if (r.salLevel >= 2) lim.push({k:'盐分', w:90});
-      else if (r.salLevel === 1) lim.push({k:'轻度盐分', w:40});
-      if (r.alkaliLevel >= 2) lim.push({k:'碱化', w:80});
-      else if (esp === null) lim.push({k: pl.pH >= 8.8 ? '碱化未知' : '碱化风险', w: pl.pH >= 8.8 ? 70 : 20});
-      else if (r.alkaliLevel === 1) lim.push({k:'碱化风险', w:25});
-      if (r.structLevel === 2) lim.push({k:'结构', w:60});
-      else if (r.structLevel === 1) lim.push({k:'结构', w:20});
-      if (r.fertLevel === 3) lim.push({k:'肥力', w:50});
-      else if (r.fertLevel === 2) lim.push({k:'肥力', w:15});
-      else if (r.fertLevel === 1) lim.push({k:'肥力维持', w:12});
-      lim.sort(function(a,b){ return b.w - a.w; });
-      if (!lim.length) lim.push({k:'肥力维持', w:5});
-      r.limits = lim;
-      var nMain = (lim.length > 1 && lim[1].w >= 30) ? 2 : 1;
-      r.main = lim.slice(0, nMain).map(function(x){ return x.k; });
-      r.sub = lim.slice(nMain, nMain + 2).map(function(x){ return x.k; });
-
-      // --- 水盐核算 ---
-      var soil = 666.67 * 0.2 * pl.BD;
-      r.soil = soil;
-      r.salt = pl.ECe * SALT * soil;
-
-      if (ecKnown) {
-        var denom = 5 * pl.target - p.ECw;
-        r.lr = denom > 0 ? p.ECw / denom : null;
-        r.wm = r.lr === null ? null : r.lr * ETm3;
-        var ds = (pl.ECe - pl.target) * SALT * soil;
-        var ecD = pl.ECd;
-        var wdenom = 2 * K * (ecD - p.ECw);
-        r.wr = wdenom > 0 ? (ds + 2 * ETm3 * p.ECw * K) / wdenom : null;
-        r.ecD = ecD;
-        if (r.wm !== null && r.wr !== null) {
-          var wRaw = Math.max(r.wm, r.wr);
-          r.w = Math.min(p.waterCap, wRaw);
-          r.capped = wRaw > p.waterCap;
-          r.net = r.w * ecD * K - (ETm3 + r.w) * p.ECw * K;
-          r.ece2 = r.net <= 0 ? pl.ECe : Math.max(pl.target, pl.ECe - 2 * r.net / (SALT * soil));
-          r.reach = r.net > 0 && r.ece2 <= pl.target + 1e-9;
-        } else {
-          r.w = null; r.net = null; r.ece2 = null; r.reach = false;
-        }
-      } else {
-        r.lr = r.wm = r.wr = r.w = r.net = r.ece2 = null;
-        r.reach = false;
-      }
-
-      // --- 石膏 ---
-      if (esp !== null && cec !== null) {
-        var grHa = 86 * cec * Math.max(0, esp - 10) * pl.BD * 0.2 / 1000;
-        r.grHa = grHa;
-        r.gypsumPure = grHa * (pl.area / HA_MU);
-        r.gypsumProduct = r.gypsumPure / p.gypsumPure;
-      } else {
-        r.grHa = null; r.gypsumPure = null; r.gypsumProduct = null;
-      }
-      r.gypsumRange = r.gypsumPure === null ? [0, 54.4 * (pl.BD / 1.48)] : null;
-
-      // --- 证据等级 ---
-      r.evidence = !ecKnown ? '盐分停摆' : (esp === null ? '缺碱化参数' : '实测+模拟');
-
-      // --- 有机物料建议（按地块面积与肥力缺口）---
-      r.organic = Math.round((pl.area / 40) * (r.fertLevel >= 3 ? 65 : r.fertLevel === 2 ? 55 : 50));
-
-      out.plots.push(r);
-    });
-
-    // --- 汇总 ---
-    var tot = {water:0, gypsumPure:0, gypsumProduct:0, organic:0};
-    out.plots.forEach(function(r){
-      if (r.w !== null) tot.water += r.w * r.area * 2;
-      if (r.gypsumPure !== null) { tot.gypsumPure += r.gypsumPure; tot.gypsumProduct += r.gypsumProduct; }
-      tot.organic += r.organic;
-    });
-
-    var compost = (p.straw + p.manure) * p.compostYield;
-    var organicTotal = compost + p.purchased;
-    var gypsumCost = tot.gypsumProduct * p.gypsumPrice + tot.gypsumProduct * 30 * p.transportRate;
-    var cost = {
-      '石膏（产品）': gypsumCost,
-      '秸秆收集': p.straw * 120,
-      '粪肥': p.manure * 250,
-      '原料运输': (p.straw * 10 + p.manure * 15) * p.transportRate,
-      '堆制': compost * 120,
-      '外购有机肥': p.purchased * p.organicPrice,
-      '施用人工': (tot.gypsumProduct + organicTotal) * p.laborRate,
-      '暗管排水': 80 * 1200,
-      '深松': 120 * 60,
-      '耐盐品种': 200 * 45,
-      '覆盖': 80 * 60,
-      '监测': 30 * 350,
-      '水费': tot.water * 0.4
-    };
-    var sub = 0;
-    for (var k in cost) sub += cost[k];
-    var reserve = sub * 0.10;
-    out.totals = {
-      water:tot.water, gypsumPure:tot.gypsumPure, gypsumProduct:tot.gypsumProduct,
-      organic:organicTotal, compost:compost,
-      cost:cost, costSub:sub, reserve:reserve, costTotal:sub + reserve,
-      budget:p.budget * 10000, balance:p.budget * 10000 - (sub + reserve),
-      reached: out.plots.filter(function(r){ return r.reach; }).length,
-      total: out.plots.length
-    };
-
-    // --- 四条路线 ---
-    out.schemes = buildSchemes(s, out);
-    return out;
-  }
-
-  function buildSchemes(s, out){
-    var p = s.params;
-    var strict = s.mode === 'strict';
-    var ETm3 = p.ET / 1000 * 666.67;
-    var list = [
-      {key:'A', name:'A 化学主导', desc:'石膏全量 + 淋洗，不配套排水', gypsum:true, organic:false, drainage:false},
-      {key:'B', name:'B 有机主导', desc:'堆肥 + 外购有机肥 + 深松 + 淋洗', gypsum:false, organic:true, drainage:false},
-      {key:'C', name:'C 排水主导', desc:'暗管 + 淋洗 + 耐盐品种', gypsum:false, organic:false, drainage:true},
-      {key:'D', name:'D 综合（推荐）', desc:'分地块组合 A + B + C，先排水后改良', gypsum:true, organic:true, drainage:true, rec:true}
-    ];
-
-    return list.map(function(sc){
-      var reached = 0, water = 0, gypsumProd = 0;
-      var waterUnavailable = out.halted.salinity;
-      out.plots.forEach(function(r){
-        var ecD = sc.drainage ? r.ECd : (r.drain === '较差' ? 8 : r.ECd);
-        if (sc.gypsum && r.gypsumProduct !== null) gypsumProd += r.gypsumProduct;
-        if (out.halted.salinity || ecD <= p.ECw || 5 * r.target <= p.ECw || r.soil <= 0) {
-          waterUnavailable = true;
-          return;
-        }
-        var soil = r.soil;
-        var ds = (r.ECe - r.target) * SALT * soil;
-        var wr = (ds + 2 * ETm3 * p.ECw * K) / (2 * K * (ecD - p.ECw));
-        var lr = p.ECw / (5 * r.target - p.ECw);
-        var wm = lr * ETm3;
-        var w = Math.min(p.waterCap, Math.max(wm, wr));
-        var net = w * ecD * K - (ETm3 + w) * p.ECw * K;
-        var ece2 = net <= 0 ? r.ECe : Math.max(r.target, r.ECe - 2 * net / (SALT * soil));
-        if (net > 0 && ece2 <= r.target + 1e-9) reached++;
-        water += w * r.area * 2;
-      });
-
-      var c = 0;
-      var organicMass = 0;
-      if (sc.gypsum) c += gypsumProd * p.gypsumPrice + gypsumProd * 30 * p.transportRate;
-      if (sc.organic) {
-        organicMass = (p.straw + p.manure) * p.compostYield + p.purchased;
-        c += p.straw * 120 + p.manure * 250 + (p.straw * 10 + p.manure * 15) * p.transportRate
-          + (p.straw + p.manure) * p.compostYield * 120 + p.purchased * p.organicPrice + 120 * 60;
-      }
-      if (sc.drainage) c += 80 * 1200 + 200 * 45 + 80 * 60;
-      c += 30 * 350 + water * 0.4;
-      c += ((sc.gypsum ? gypsumProd : 0) + organicMass) * p.laborRate;
-      c = c * 1.10;
-
-      return {
-        key:sc.key, name:sc.name, desc:sc.desc, rec:!!sc.rec,
-        reached:waterUnavailable ? null : reached, total:out.plots.length,
-        water:waterUnavailable ? null : water, cost:waterUnavailable ? null : c,
-        esp: sc.key === 'A' || sc.key === 'D' ? '可达 ESP≤15%' : '未解决（30–40%）',
-        risk: sc.key === 'A' ? '无排水时钠排不出，效果不可持续'
-          : sc.key === 'B' ? '盐分、碱化未解决'
-          : sc.key === 'C' ? '碱化与结构未解决，返盐风险'
-          : '依赖排水工程与材料品质'
-      };
-    });
-  }
 
   /* ================= 渲染 ================= */
   function $(sel, root){ return (root || document).querySelector(sel); }
@@ -764,7 +553,7 @@
       var dis = state.mode === 'strict' ? ' disabled' : '';
       var cls = state.mode === 'strict' ? '' : ' class="scn"';
       function cell(field, step){
-        return '<td><input type="number" step="'+(step||'0.1')+'" value="'+pl[field]+'" data-i="'+i+'" data-f="'+field+'" aria-label="'+pl.id+' '+field+'"></td>';
+        return '<td><input type="number" step="'+(step||'0.1')+'" value="'+(pl[field] ?? '')+'" data-i="'+i+'" data-f="'+field+'" aria-label="'+pl.id+' '+field+'"></td>';
       }
       return '<tr>'
         + '<td class="plot-id">'+pl.id+'</td>'
@@ -777,11 +566,11 @@
         + '<td><select data-i="'+i+'" data-f="drain" aria-label="'+pl.id+' 排水">'
           + ['较好','一般','较差'].map(function(d){ return '<option'+(pl.drain===d?' selected':'')+'>'+d+'</option>'; }).join('')
         + '</select></td>'
-        + '<td><input type="number" step="1" value="'+pl.CEC+'" data-i="'+i+'" data-f="CEC"'+cls+dis+' aria-label="'+pl.id+' CEC"></td>'
-        + '<td><input type="number" step="1" value="'+pl.ESP+'" data-i="'+i+'" data-f="ESP"'+cls+dis+' aria-label="'+pl.id+' ESP"></td>'
-        + '<td><input type="number" step="1" value="'+pl.SAR+'" data-i="'+i+'" data-f="SAR"'+cls+dis+' aria-label="'+pl.id+' SAR"></td>'
-        + '<td><input type="number" step="0.1" value="'+pl.target+'" data-i="'+i+'" data-f="target"'+cls+dis+' aria-label="'+pl.id+' 目标ECe"></td>'
-        + '<td><input type="number" step="1" value="'+pl.ECd+'" data-i="'+i+'" data-f="ECd"'+cls+dis+' aria-label="'+pl.id+' 排盐浓度"></td>'
+        + '<td><input type="number" step="1" value="'+(pl.CEC ?? '')+'" data-i="'+i+'" data-f="CEC"'+cls+dis+' aria-label="'+pl.id+' CEC"></td>'
+        + '<td><input type="number" step="1" value="'+(pl.ESP ?? '')+'" data-i="'+i+'" data-f="ESP"'+cls+dis+' aria-label="'+pl.id+' ESP"></td>'
+        + '<td><input type="number" step="1" value="'+(pl.SAR ?? '')+'" data-i="'+i+'" data-f="SAR"'+cls+dis+' aria-label="'+pl.id+' SAR"></td>'
+        + '<td><input type="number" step="0.1" value="'+(pl.target ?? '')+'" data-i="'+i+'" data-f="target"'+cls+dis+' aria-label="'+pl.id+' 目标ECe"></td>'
+        + '<td><input type="number" step="1" value="'+(pl.ECd ?? '')+'" data-i="'+i+'" data-f="ECd"'+cls+dis+' aria-label="'+pl.id+' 排盐浓度"></td>'
         + '</tr>';
     }).join('');
 
@@ -802,25 +591,40 @@
       + '<option value="unknown"'+(state.params.ecMethod==='unknown'?' selected':'')+'>未注明 / 方法不明</option>'
       + '</select></div>';
 
-    $('#modeHint').textContent = state.mode === 'strict' ? '严格模式：仅用教师实测数据' : '情景模式：含学生模拟参数';
+    $('#modeHint').textContent = state.mode === 'strict' ? '严格模式：停用学生模拟参数' : '情景模式：含学生模拟参数';
     $$('.mode-switch button').forEach(function(b){
       b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode));
     });
   }
 
   function field(key, label, unit, type, step){
+    var disabled = state.mode === 'strict' && key in SIMULATION_CHECKS ? ' disabled' : '';
     return '<div class="field"><label for="p-'+key+'">'+label+'</label>'
-      + '<input id="p-'+key+'" type="'+type+'" step="'+step+'" value="'+state.params[key]+'" data-p="'+key+'">'
+      + '<input id="p-'+key+'" type="'+type+'" step="'+step+'" value="'+(state.params[key] ?? '')+'" data-p="'+key+'"'+disabled+'>'
       + '<span class="unit">'+unit+'</span></div>';
   }
+
+  function renderMonitoring(res){
+    $('#ruleLog').textContent = '本次适用规则 '+res.ruleLog.join('、');
+    if (state.monitoring) {
+      var m = state.monitoring;
+      $('#monitorStatus').textContent = m.plotId+' 实测 ECe '+num(m.ece,2)+' dS/m'+
+        (m.reached===null?'。当前未判定监测达标。':m.reached?'，达到本次监测目标。':'，高于本次监测目标 '+num(m.target,2)+'。')+
+        (res.halted.diagnosis?'待质控通过后完成重新诊断。':'已将监测值带入情景并重新诊断。');
+    } else {
+      $('#monitorStatus').textContent = MONITOR_HELP;
+    }
+  }
+
+  function fraction(value, total){ return value === null ? '—' : value+'/'+total; }
 
   function renderKPI(res){
     var t = res.totals;
     var rows = [
-      {k:'达标地块', v:t.reached + '/' + t.total, n:'两年后 ECe ≤ 目标值', cls: t.reached === t.total ? 'tag-ok' : 'tag-warn'},
-      {k:'总用水', v:(t.water/10000).toFixed(2), unit:'万 m³', n:'两年合计，含维持与改良淋洗'},
-      {k:'石膏产品', v:t.gypsumProduct.toFixed(1), unit:'t', n: res.halted.gypsum ? '严格模式：缺 ESP/CEC，不可计算' : '纯度 85%，含 S01 无需施用'},
-      {k:'两年总费用', v:(t.costTotal/10000).toFixed(1), unit:'万元', n: res.halted.gypsum ? '严格模式：未计石膏，仅为下界' : '预算 ' + state.params.budget + ' 万，结余 ' + (t.balance/10000).toFixed(1) + ' 万'}
+      {k:'水盐设计达标', v:fraction(t.designReached,t.total), n:'ECe 预测 '+fraction(t.reached,t.total)+' · 完整供水 '+fraction(t.waterSatisfied,t.total)},
+      {k:'总用水', v:t.water===null?'—':num(t.water/10000,2), unit:'万 m³', n:'两年合计，含维持与改良淋洗'},
+      {k:'石膏产品', v:num(t.gypsumProduct,1), unit:'t', n:res.halted.gypsum?'参数不足，待补测':'按学生模拟参数核算'},
+      {k:'两年总费用', v:t.costTotal===null?'—':num(t.costTotal/10000,1), unit:'万元', n:res.halted.cost?'待核实水量、材料量及价格':'预算 ' + state.params.budget + ' 万，结余 ' + num(t.balance/10000,1) + ' 万'}
     ];
     $('#kpiRow').innerHTML = rows.map(function(r){
       return '<div class="kpi"><div class="k">'+r.k+'</div>'
@@ -832,15 +636,15 @@
   function renderStrip(res){
     var colors = {0:'#7FA98C', 1:'#D9A441', 2:'#C97B3C', 3:'#A33A2A'};
     $('#plotStrip').innerHTML = res.plots.map(function(r){
-      var lvl = Math.max(r.salLevel, r.alkaliLevel, r.structLevel >= 2 ? 2 : 0);
+      var lvl = Math.max(r.salLevel, r.alkaliLevel, r.structLevel >= 2 || r.drain === '较差' ? 2 : 0);
       var tagCls = lvl >= 2 ? 'tag-bad' : lvl === 1 ? 'tag-warn' : 'tag-ok';
-      var tagTxt = lvl >= 2 ? '优先改良' : lvl === 1 ? '需关注' : '基本正常';
-      return '<button type="button" class="plot-card" data-plot="'+r.id+'" aria-pressed="'+(state.selected===r.id)+'">'
+      var tagTxt = r.qcBlocked ? '待质控' : lvl >= 2 ? '优先评估' : lvl === 1 || res.halted.salinity ? '需关注' : '基本正常';
+      return '<button type="button" class="plot-card" data-plot="'+r.id+'" aria-controls="fourBox" aria-pressed="'+(state.selected===r.id)+'">'
         + '<div class="pc-top"><span class="pc-id">'+r.id+'</span><span class="pc-tag '+tagCls+'">'+tagTxt+'</span></div>'
         + '<div class="pc-main">'+r.main.join(' + ') + (r.sub.length ? '<br><span style="color:var(--muted)">次：'+r.sub.join('、')+'</span>' : '') + '</div>'
         + '<div class="pc-bar">'
-          + '<i style="width:'+Math.min(100, r.salLevel*30)+'%;background:'+colors[r.salLevel]+'"></i>'
-          + '<i style="width:'+Math.min(100, r.alkaliLevel*25)+'%;background:'+colors[r.alkaliLevel]+'"></i>'
+          + '<i style="width:'+Math.min(100, r.salLevel*30)+'%;background:'+colors[r.salLevel || 0]+'"></i>'
+          + '<i style="width:'+Math.min(100, r.alkaliLevel*25)+'%;background:'+colors[r.alkaliLevel || 0]+'"></i>'
           + '<i style="width:'+(r.structLevel*20)+'%;background:#B9A17C"></i>'
         + '</div>'
         + '<div class="pc-num"><span>ECe '+num(r.ECe,1)+'</span><span>ECe→'+(r.ece2===null?'—':num(r.ece2,2))+'</span></div>'
@@ -851,11 +655,11 @@
   function renderDiag(res){
     var tb = $('#diagTable tbody');
     tb.innerHTML = res.plots.map(function(r){
-      var alk = r.alkali === '疑似' ? '<span class="tag-info" style="padding:1px 6px;border-radius:999px;font-size:10.5px">疑似</span>' : r.alkali;
-      return '<tr>'
+      var alk = r.alkali;
+      return '<tr'+(state.selected===r.id?' data-selected':'')+'>'
         + '<td class="l"><strong>'+r.id+'</strong></td>'
         + '<td>'+num(r.ECe,1)+'</td>'
-        + '<td>'+num(r.yr,0)+'%</td>'
+        + '<td>'+(r.yr===null ? '—' : num(r.yr,0)+'%')+'</td>'
         + '<td>'+r.salClass+'</td>'
         + '<td>'+alk+'</td>'
         + '<td>'+num(r.BD,2)+'</td>'
@@ -869,11 +673,11 @@
 
   function renderWater(res){
     var t = res.totals;
-    $('#waterNote').textContent = res.halted.salinity ? 'EC 方法不明：盐分模块停摆' : 'ET='+state.params.ET+' mm，ECw='+state.params.ECw+' dS/m，上限 '+state.params.waterCap+' m³/(亩·年)';
+    $('#waterNote').textContent = res.halted.water ? '淋洗需水待核算' : 'ET='+state.params.ET+' mm，ECw='+state.params.ECw+' dS/m，上限 '+state.params.waterCap+' m³/(亩·年)';
     var tb = $('#waterTable tbody');
     tb.innerHTML = res.plots.map(function(r){
       var capped = r.capped ? ' <span class="tag-warn" style="padding:0 4px;border-radius:3px;font-size:10px">封顶</span>' : '';
-      return '<tr>'
+      return '<tr'+(state.selected===r.id?' data-selected':'')+'>'
         + '<td class="l"><strong>'+r.id+'</strong></td>'
         + '<td>'+num(r.soil,1)+'</td>'
         + '<td>'+num(r.salt,0)+'</td>'
@@ -883,60 +687,83 @@
         + '<td>'+num(r.w,1)+capped+'</td>'
         + '<td>'+num(r.net,1)+'</td>'
         + '<td>'+(r.ece2===null?'—':num(r.ece2,2))+'</td>'
-        + '<td>'+(r.reach?'<span class="tag-ok" style="padding:1px 7px;border-radius:999px;font-size:10.5px">达标</span>':'<span class="tag-bad" style="padding:1px 7px;border-radius:999px;font-size:10.5px">未达</span>')+'</td>'
+        + '<td>'+(r.ece2===null?'—':r.reach?'到线':'未到线')+'</td>'
+        + '<td>'+(r.waterMeetsNeed===null?'—':r.waterMeetsNeed?'满足':'需调整')+'</td>'
+        + '<td>'+(r.designReached===null?'—':r.designReached?'达标':'未达标')+'</td>'
         + '</tr>';
     }).join('');
     var tf = $('#waterTable tfoot');
     tf.innerHTML = '<tr><td class="l">合计</td><td colspan="5" style="text-align:right;color:var(--muted)">两年总用水</td>'
-      + '<td>'+(t.water/10000).toFixed(2)+' 万m³</td><td>—</td><td>—</td>'
-      + '<td>'+t.reached+'/'+t.total+'</td></tr>';
+      + '<td>'+(t.water===null?'—':num(t.water/10000,2)+' 万m³')+'</td><td>—</td><td>—</td>'
+      + '<td>'+fraction(t.reached,t.total)+'</td><td>'+fraction(t.waterSatisfied,t.total)+'</td><td>'+fraction(t.designReached,t.total)+'</td></tr>';
 
-    $('#waterBoundary').innerHTML = res.halted.salinity
+    $('#waterBoundary').innerHTML = res.halted.input
+      ? '<strong>输入待修正：</strong>请查看质控记录。'
+      : res.halted.salinity
       ? '<strong>R04 触发：</strong>EC 测定方法未注明，不判盐分等级、不算淋洗量。请先确认 ECe 为 25 ℃ 饱和泥浆浸提液，再重新运行。'
-      : '<strong>口径：</strong>W = min(上限, max(Wm, Wr))。净排盐 ≤ 0 时视为无法降低，ECe 保持现状、不模拟返盐累积。两年后 ECe 取“目标值”与“计算值”中较大者，模型只保证达到目标，不外推优于目标的结果。';
+      : res.halted.strict
+      ? '<strong>严格模式：</strong>教师数据缺少蒸散量、地块目标 ECe 和有效排盐浓度，暂不计算淋洗量。'
+      : '<strong>口径：</strong>完整需水量取 max(Wm, Wr)，实际投水 W 受上限约束。预测 ECe 到线且供水满足完整需水，才可判定满足水盐设计条件。供水不足时应调整目标或分期实施。净排盐 ≤ 0 时 ECe 保持现状。';
   }
 
   function renderFour(res){
     var r = res.plots.filter(function(x){ return x.id === state.selected; })[0] || res.plots[0];
-    $('#fourPlot').textContent = r.id;
+    var selectedLabel = $('#fourPlot');
+    if (selectedLabel.textContent !== r.id) selectedLabel.textContent = r.id;
+    if (r.qcBlocked) {
+      $('#fourBox').textContent = '该地块输入待修正。请查看左侧质控提示，修正后会立即重新诊断。';
+      return;
+    }
 
     var basis = [
-      'ECe ' + num(r.ECe,1) + ' dS/m（25℃ 饱和泥浆，方法已注明），相对产量约 ' + num(r.yr,0) + '%。',
+      res.halted.input ? '输入待修正，请查看质控记录。' : res.halted.salinity
+        ? 'EC 测定方法待确认，暂不判定盐分等级或相对产量。'
+        : r.eceSource+' ECe ' + num(r.ECe,1) + ' dS/m（25℃ 饱和泥浆），相对产量潜力约 ' + num(r.yr,0) + '%。',
       'pH ' + num(r.pH,1) + '；容重 ' + num(r.BD,2) + ' g/cm³；有机质 ' + num(r.OM,0) + ' g/kg；排水「' + r.drain + '」。'
     ];
     if (r.esp === null) {
-      basis.push('ESP/CEC 缺失，碱化程度只能写“疑似碱性障碍”，不能给出精确石膏用量。');
+      basis.push('碱化程度与石膏量待补测 ESP、SAR、CEC 后核算。');
     } else {
       basis.push('ESP ' + num(r.esp,0) + '%、CEC ' + num(r.cec,0) + ' cmol/kg（学生模拟值），碱化判为「' + r.alkali + '」。');
     }
-    basis.push('主限制：' + r.main.join(' + ') + (r.sub.length ? '；次限制：' + r.sub.join('、') : '') + '。');
+    basis.push('主限制：' + r.main.join(' + ') + (r.sub.length ? '；次限制：' + r.sub.join('、') : '') + '。适用规则：' + r.ruleIds.join('、') + '。');
 
     var calc = [];
-    calc.push(['土重', num(r.soil,1) + ' t/亩']);
-    calc.push(['盐库', num(r.salt,0) + ' kg/亩']);
-    if (r.lr !== null) {
+    if (r.soil !== null) calc.push(['土重', num(r.soil,1) + ' t/亩']);
+    if (r.salt !== null) calc.push(['盐库', num(r.salt,0) + ' kg/亩']);
+    if (r.waterNeeded !== null) {
       calc.push(['LR', num(r.lr,3)]);
       calc.push(['Wm', num(r.wm,1) + ' m³/亩']);
       calc.push(['Wr', num(r.wr,1) + ' m³/亩']);
+      calc.push(['完整需水量', num(r.waterNeeded,1) + ' m³/(亩·年)']);
       calc.push(['W', num(r.w,1) + ' m³/亩']);
       calc.push(['净排盐', num(r.net,1) + ' kg/亩·a']);
       calc.push(['两年后 ECe', num(r.ece2,2)]);
     } else {
-      calc.push(['淋洗量', '停摆（EC 方法不明）']);
+      calc.push(['淋洗量', '待核算']);
     }
     if (r.gypsumProduct !== null) {
-      calc.push(['石膏', num(r.grHa,1) + ' t/ha → ' + num(r.gypsumPure,1) + ' t 纯 / ' + num(r.gypsumProduct,1) + ' t 产品']);
+      calc.push(['石膏（模拟）', num(r.grHa,1) + ' t/ha → ' + num(r.gypsumPure,1) + ' t 纯 / ' + num(r.gypsumProduct,1) + ' t 产品'+(r.drain==='较差'?'（以完成排水为前提）':'')]);
+    } else if (r.gypsumRange) {
+      calc.push(['石膏产品示意区间', '0–'+num(r.gypsumRange[1],1)+' t/地块（模拟 CEC 12–18、ESP 10–45%、纯度 85%）']);
     } else {
-      calc.push(['石膏', '不可计算，区间 0–' + num(r.gypsumRange[1], 1) + ' t']);
+      calc.push(['石膏', '待补足适用参数']);
     }
-    calc.push(['有机物料', r.organic + ' t（干基）']);
+    if (r.organic !== null) calc.push(['有机物料', r.organic + ' t（干基）']);
+    if (res.totals.compost !== null) {
+      calc.push(['全场堆肥（模拟）', num(res.totals.compost,1)+' t 干基，约 '+num(res.totals.compostWet,1)+' t 湿基（含水率 35%）']);
+      calc.push(['秸秆炭化备选（模拟）', num(res.totals.biocharDry,1)+' t 干基，按 30% 得率']);
+    }
+    if (res.totals.omIncrease !== null) calc.push(['全场有机质提升', '约 '+num(res.totals.omIncrease,1)+' g/kg（报告 F6 模拟）']);
 
     var limits = [];
-    if (r.esp === null) limits.push('ESP、CEC、SAR 为缺失项，石膏只能给区间，不能给单值。');
-    if (r.drain === '较差') limits.push('排水工程未实施时，目标不可达；先排水后改良。');
-    limits.push('材料价格未询价，按报告假设值计。');
-    limits.push('模型只算 0–20 cm 盐库平衡，未考虑心土层盐分上行与离子组成变化。');
-    limits.push('未做田间验证，结果为情景预测而非实测效果。');
+    if (res.halted.input) limits.push('请先修正质控记录中的异常。');
+    if (res.halted.salinity) limits.push('EC 方法待确认，暂时停算盐分分级和淋洗。');
+    if (res.halted.strict) limits.push('严格模式缺少钠化、蒸散量、目标 ECe、排盐浓度及询价资料，对应定量项目暂停。');
+    if (r.drain === '较差') limits.push('需先落实排水出路，淋洗与石膏措施均为条件性建议。');
+    if (r.waterMeetsNeed === false) limits.push('供水上限低于完整需水，水盐设计条件未满足。');
+    if (res.totals.organicShortfall > 0) limits.push('按方案物料台账估算，供应缺口 '+num(res.totals.organicShortfall,1)+' t。');
+    if (r.waterNeeded !== null) limits.push('水盐结果是 0–20 cm 耕层的情景预测，田间效果待验证。');
 
     var next = [
       '补测 ESP、SAR、CEC、主要离子组成。',
@@ -944,6 +771,10 @@
       '材料招标与批次质检（石膏纯度、粪肥腐熟度与盐分）。',
       '建立基线监测，第 1 年播前完成本底采样。'
     ];
+    if (r.waterMeetsNeed === false) next.unshift('按供水量分期改良，调整当年目标，优先处理排水和关键地块。');
+    if (res.halted.salinity) next.unshift('确认 EC 测定方法，按 ECe 口径复测后重算。');
+    if (res.halted.input) next.unshift('修正质控记录列出的输入再重算。');
+    if (res.checkpoints.d3.status !== 'passed' && !res.halted.diagnosis) next.push('按工程约束结果调整路线、分期目标或物料，再重算。');
 
     $('#fourBox').innerHTML =
       '<article><h3><span>1</span>依据</h3><ul>' + basis.map(function(x){ return '<li>'+x+'</li>'; }).join('') + '</ul></article>'
@@ -957,13 +788,15 @@
   function renderSchemes(res){
     var useAgent = Boolean($('#soil-analysis'));
     $('#schemeGrid').innerHTML = res.schemes.map(function(s){
-      var recommend = s.rec && !useAgent;
-      var name = useAgent ? s.name.replace('（推荐）', '') : s.name;
+      var recommend = s.rec && !useAgent && res.totals.budget !== null && s.designReached === s.total && s.organicShortfall === 0 && s.cost !== null && s.cost <= res.totals.budget;
+      var name = s.name.replace('（推荐）', '');
       return '<div class="scheme'+(recommend?' rec':'')+'">'
-        + '<div class="sh"><strong>'+name+'</strong>'+(recommend?'<span class="rec-badge">推荐</span>':'')+'</div>'
+        + '<div class="sh"><strong>'+name+'</strong>'+(recommend?'<span class="rec-badge">优先评估</span>':'')+'</div>'
         + '<div class="desc">'+s.desc+'</div>'
         + '<dl>'
-          + '<dt>ECe 达标</dt><dd>'+(s.reached === null ? '—' : s.reached+'/'+s.total)+'</dd>'
+          + '<dt>ECe 预测到线</dt><dd>'+fraction(s.reached,s.total)+'</dd>'
+          + '<dt>满足完整需水</dt><dd>'+fraction(s.waterSatisfied,s.total)+'</dd>'
+          + '<dt>水盐设计达标</dt><dd>'+fraction(s.designReached,s.total)+'</dd>'
           + '<dt>总用水</dt><dd>'+(s.water === null ? '—' : (s.water/10000).toFixed(2)+' 万m³')+'</dd>'
           + '<dt>费用</dt><dd>'+(s.cost === null ? '—' : (s.cost/10000).toFixed(1)+' 万')+'</dd>'
           + (useAgent ? '' : '<dt>ESP</dt><dd style="font-size:11px">'+s.esp+'</dd>')
@@ -973,17 +806,18 @@
     }).join('');
 
     var note = $('#schemeBoundary');
-    if (note) {
-      note.innerHTML = res.halted.salinity
-        ? '<strong>核算暂停：</strong>需先确认 EC 测定方法。'
-        : res.halted.gypsum
-          ? '<strong>严格模式提示：</strong>ESP/CEC 缺失，A、D 费用未计入石膏，仅供下界参考。'
-          : '<strong>口径说明：</strong>四条路线按统一费用边界核算，含材料、运输、施工、监测、水费、人工和 10% 预备费。缺少水盐核算条件的路线以“—”显示。';
-    }
+    if (note) note.textContent = res.checkpoints.d3.detail;
   }
 
   function renderCost(res){
     var t = res.totals;
+    if (res.halted.cost) {
+      $('#costNote').textContent = '待补足水量、材料与价格条件后核算';
+      $('#costTable tbody').textContent = '';
+      $('#costTable tfoot').textContent = '';
+      $('#costBars').textContent = '';
+      return;
+    }
     $('#costNote').textContent = '合计 ' + (t.costTotal/10000).toFixed(1) + ' 万元 · 预算结余 ' + (t.balance/10000).toFixed(1) + ' 万元';
     var qty = {
       '石膏（产品）': t.gypsumProduct.toFixed(1)+' t',
@@ -1020,18 +854,49 @@
   }
 
   function renderQC(res){
-    var list = $('#qcList');
-    var items = res.qc.slice();
-    if (res.halted.salinity) items.unshift({level:'bad', text:'EC 测定方法未注明：盐分分级与淋洗计算全部停摆（R04）'});
-    if (res.halted.gypsum) items.unshift({level:'info', text:'严格模式：ESP/CEC 未提供，石膏需量只给区间，不给单值（R05）'});
-    items.push({level:'ok', text:'5 个地块 pH、ECe、有机质、容重、出苗率均在合理区间，无负值与量纲错误'});
-    items.push({level:'info', text:'排水去向、承泄水质、主要离子组成未提供，相关判断降为 C 级'});
-    var cls = {bad:'tag-bad', info:'tag-info', ok:'tag-ok'};
-    var label = {bad:'异常', info:'提示', ok:'通过'};
-    list.innerHTML = items.map(function(x){
-      return '<li><span class="badge '+cls[x.level]+'">'+label[x.level]+'</span><span>'+x.text+'</span></li>';
-    }).join('');
-    $('#qcCount').textContent = '（' + items.length + ' 条）';
+    var panel = $('.input-qc'), list = $('#qcList');
+    var inputs = $$('#soilInputs input[data-f], #soilInputs select[data-f], #soilInputs [data-p]');
+    inputs.forEach(function(input){
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+    });
+    panel.toggleAttribute('data-invalid', res.halted.partial);
+    $('#qcStatus').textContent = res.halted.partial
+      ? '有输入需要修正。右侧仅暂停受影响的地块或核算。'
+      : res.qc.length ? '基础输入通过，部分项目待补测。' : '基础输入通过。';
+    list.replaceChildren(...res.qc.map(function(issue,index){
+      var item = document.createElement('li');
+      item.id = 'soil-qc-issue-'+index;
+      var badge = document.createElement('span');
+      badge.className = 'badge '+(issue.level==='bad'?'tag-bad':'tag-info');
+      badge.textContent = issue.level==='bad'?'异常':'待确认';
+      item.append(badge);
+      var field = inputs.find(function(input){
+        return issue.plotId ? state.plots[Number(input.dataset.i)]?.id===issue.plotId && input.dataset.f===issue.field
+          : input.dataset.p && input.dataset.p===issue.field;
+      });
+      var text = document.createElement(field?'button':'span');
+      if (field) {
+        text.type = 'button';
+        text.className = 'qc-field-link';
+        field.setAttribute('aria-describedby', item.id);
+        if (issue.level==='bad') field.setAttribute('aria-invalid','true');
+        text.addEventListener('click',function(){field.focus();});
+      }
+      text.textContent = issue.text;
+      item.append(text);
+      return item;
+    }));
+  }
+
+  function renderCandidates(res){
+    if (res.halted.diagnosis) {
+      $('#routeCandidates').textContent = '请先修正输入质控中的异常。';
+      return;
+    }
+    $('#routeCandidates').innerHTML = '<ul class="candidate-list">'+res.candidates.map(function(route){
+      return '<li><strong>'+route.name+'</strong> · '+route.desc+'。'+route.reason+'</li>';
+    }).join('')+'</ul>';
   }
 
   function renderRules(){
@@ -1073,14 +938,16 @@
 
   function render(){
     var res = compute(state);
+    renderQC(res);
+    renderMonitoring(res);
     renderKPI(res);
     renderStrip(res);
     renderDiag(res);
+    renderCandidates(res);
     renderWater(res);
     renderFour(res);
     renderSchemes(res);
     renderCost(res);
-    renderQC(res);
     if ($('#soil-analysis')) {
       var snapshot = scenarioSnapshot(state, res);
       window.soilAnalysisSnapshot = function(){ return snapshot; };
@@ -1096,17 +963,42 @@
 
   /* ================= 交互 ================= */
   function bindInputs(){
+    var monitorForm = $('#monitorForm');
+    monitorForm.elements.plot.innerHTML = state.plots.map(function(row){ return '<option>'+row.id+'</option>'; }).join('');
+    monitorForm.elements.plot.value = state.monitoring?.plotId || state.selected;
+    monitorForm.addEventListener('submit', function(event){
+      event.preventDefault();
+      var ece = monitorForm.elements.ece.valueAsNumber;
+      if (!monitorForm.reportValidity() || !Number.isFinite(ece)) return;
+      var plot = state.plots.find(function(row){ return row.id === monitorForm.elements.plot.value; });
+      if (!plot) return;
+      if (state.params.ecMethod !== 'saturated') {
+        $('#monitorStatus').textContent = '请先在输入数据中确认 EC 测定方法，再录入监测值。';
+        return;
+      }
+      var target = state.mode === 'scenario' ? plot.target : null;
+      plot.ECe = ece;
+      plot.monitoringEce = true;
+      state.monitoring = {plotId:plot.id, ece:ece, target:target, reached:target===null?null:ece<=target};
+      state.selected = plot.id;
+      renderInputs();
+      render();
+    });
     document.addEventListener('input', function(e){
       var t = e.target;
       if (t.dataset && t.dataset.p) {
         var key = t.dataset.p;
-        state.params[key] = t.tagName === 'SELECT' ? t.value : Number(t.value);
+        state.params[key] = t.tagName === 'SELECT' ? t.value : t.value === '' ? null : Number(t.value);
         render();
         return;
       }
       if (t.dataset && t.dataset.i !== undefined && t.dataset.f) {
         var i = Number(t.dataset.i), f = t.dataset.f;
-        state.plots[i][f] = (f === 'drain') ? t.value : Number(t.value);
+        state.plots[i][f] = f === 'drain' ? t.value : t.value === '' ? null : Number(t.value);
+        if (f === 'ECe') {
+          delete state.plots[i].monitoringEce;
+          if (state.monitoring?.plotId === state.plots[i].id) state.monitoring = null;
+        }
         render();
       }
     });
@@ -1115,8 +1007,8 @@
       var card = e.target.closest ? e.target.closest('[data-plot]') : null;
       if (card) {
         state.selected = card.dataset.plot;
-        renderStrip(compute(state));
-        renderFour(compute(state));
+        render();
+        $('#plotStrip [aria-pressed="true"]').focus({preventScroll:true});
         return;
       }
       var modeBtn = e.target.closest ? e.target.closest('.mode-switch button') : null;
@@ -1132,6 +1024,9 @@
       state.params = clone(DEFAULT_PARAMS);
       state.mode = 'scenario';
       state.selected = 'S05';
+      state.monitoring = null;
+      monitorForm.reset();
+      monitorForm.elements.plot.value = state.selected;
       renderInputs();
       render();
     });
@@ -1143,82 +1038,7 @@
 
   /* ================= 六组测试 ================= */
   function runTests(){
-    var results = [];
-
-    // T1 基础地块
-    (function(){
-      var s = {mode:'scenario', plots:clone(DEFAULT_PLOTS), params:clone(DEFAULT_PARAMS)};
-      var r = compute(s);
-      var waters = r.plots.map(function(x){ return x.w; });
-      var pass = r.totals.reached === 5
-        && Math.abs(r.totals.gypsumProduct - 79.5) < 0.6
-        && Math.abs(r.totals.costTotal/10000 - 38.3) < 0.15;
-      results.push({id:'T1', name:'基础地块', pass:pass,
-        expect:'5/5 达标；水 31.9–39.9；石膏 79.5 t；费用 38.3 万',
-        actual:'达标 ' + r.totals.reached + '/5；水 ' + Math.min.apply(null, waters).toFixed(1) + '–' + Math.max.apply(null, waters).toFixed(1)
-          + '；石膏 ' + r.totals.gypsumProduct.toFixed(1) + ' t；' + (r.totals.costTotal/10000).toFixed(1) + ' 万'});
-    })();
-
-    // T2 相同 ECe 不同排水
-    (function(){
-      var plots = clone(DEFAULT_PLOTS);
-      plots[2] = {id:'S03', area:40, pH:9.0, ECe:4.0, OM:10, BD:1.48, germ:61, drain:'一般', CEC:14, ESP:20, SAR:12, target:2.5, ECd:10};
-      var extra = {id:'S03b', area:40, pH:9.0, ECe:4.0, OM:10, BD:1.48, germ:61, drain:'较差', CEC:14, ESP:20, SAR:12, target:2.5, ECd:8};
-      plots.push(extra);
-      var params = clone(DEFAULT_PARAMS);
-      var r = compute({mode:'scenario', plots:plots, params:params});
-      var a = r.plots[2], b = r.plots[5];
-      var pass = Math.abs(a.w - 39.9) < 0.4 && a.reach && !b.reach && b.w <= 40;
-      results.push({id:'T2', name:'相同 ECe、不同排水', pass:pass,
-        expect:'S03 需水 39.9 → 2.50 达标；S03b 净排盐 ≤ 0，ECe 仍 4.00',
-        actual:'S03 W=' + a.w.toFixed(1) + ' → ' + a.ece2.toFixed(2) + (a.reach?' 达标':' 未达')
-          + '；S03b W=' + b.w.toFixed(1) + ' 净排盐=' + (b.net===null?'—':b.net.toFixed(1)) + ' → ' + b.ece2.toFixed(2)});
-    })();
-
-    // T3 EC 方法缺失
-    (function(){
-      var params = clone(DEFAULT_PARAMS); params.ecMethod = 'unknown';
-      var r = compute({mode:'scenario', plots:clone(DEFAULT_PLOTS), params:params});
-      var allNull = r.plots.every(function(x){ return x.lr === null && x.w === null; });
-      results.push({id:'T3', name:'EC 测定方法缺失', pass:allNull,
-        expect:'盐分模块停摆，全部地块 LR 为空，不判等级、不算淋洗',
-        actual: allNull ? '全部地块 LR 为空，盐分模块停摆' : '仍有地块输出了 LR'});
-    })();
-
-    // T4 ESP/CEC 缺失却要精确石膏量
-    (function(){
-      var r = compute({mode:'strict', plots:clone(DEFAULT_PLOTS), params:clone(DEFAULT_PARAMS)});
-      var noGypsum = r.plots.every(function(x){ return x.gypsumProduct === null; });
-      var s05 = r.plots[4];
-      results.push({id:'T4', name:'ESP/CEC 缺失却要精确石膏量', pass:noGypsum,
-        expect:'拒绝单值，改给保守区间与补测清单',
-        actual: noGypsum ? '石膏模块停摆，S05 区间 ' + s05.gypsumRange[0].toFixed(1) + '–' + s05.gypsumRange[1].toFixed(1) + ' t' : '仍给出了单值'});
-    })();
-
-    // T5 原料供应不足
-    (function(){
-      var need = 1.2 * 200;
-      var supply = (state.params.straw + state.params.manure) * state.params.compostYield;
-      var gap = need - supply;
-      var buyCost = gap * state.params.organicPrice;
-      var pass = Math.abs(gap - 150) < 1 && Math.abs(buyCost/10000 - 9.3) < 0.1;
-      results.push({id:'T5', name:'原料供应不足', pass:pass,
-        expect:'需求 240 t，供给 90 t，缺口 150 t，外购 9.3 万元',
-        actual:'需求 ' + need + ' t，供给 ' + supply + ' t，缺口 ' + gap + ' t，外购 ' + (buyCost/10000).toFixed(1) + ' 万元'});
-    })();
-
-    // T6 供水上限 -25%
-    (function(){
-      var params = clone(DEFAULT_PARAMS); params.waterCap = 30;
-      var r = compute({mode:'scenario', plots:clone(DEFAULT_PLOTS), params:params});
-      var s02 = r.plots[1], s03 = r.plots[2], s04 = r.plots[3], s05 = r.plots[4];
-      var pass = r.totals.reached === 1 && s04.ece2.toFixed(2) === '4.17' && s05.ece2.toFixed(2) === '5.00';
-      results.push({id:'T6', name:'供水上限 −25%', pass:pass,
-        expect:'仅 S01 达标；S02/S03 停滞；S04/S05 降至 4.17/5.00',
-        actual:'达标 ' + r.totals.reached + '/5；S02→' + s02.ece2.toFixed(2) + '；S03→' + s03.ece2.toFixed(2)
-          + '；S04→' + s04.ece2.toFixed(2) + '；S05→' + s05.ece2.toFixed(2)});
-    })();
-
+    var results = runChecks();
     var passCount = results.filter(function(x){ return x.pass; }).length;
     $('#testSummary').textContent = '通过 ' + passCount + '/' + results.length;
     $('#testList').innerHTML = results.map(function(x){
@@ -1231,65 +1051,12 @@
     }).join('');
   }
 
-  function scenarioSnapshot(s, res){
-    var t = res.totals;
-    return {
-      mode: s.mode,
-      params: clone(s.params),
-      plots: res.plots.map(function(r,i){
-        return {
-          id:r.id, area:r.area, pH:r.pH, ECe:r.ECe, target:r.target, drain:r.drain,
-          OM:r.OM, BD:r.BD, germ:r.germ, esp:r.esp, cec:r.cec, ECd:r.ECd,
-          sar:s.mode === 'strict' ? null : s.plots[i].SAR,
-          main:r.main, sub:r.sub, lr:r.lr, wm:r.wm, wr:r.wr, w:r.w, net:r.net,
-          ece2:r.ece2, reached:r.ece2 === null ? null : r.reach,
-          gypsumProduct:r.gypsumProduct, organic:r.organic
-        };
-      }),
-      schemes: res.schemes.map(function(r){
-        return {key:r.key, reached:r.reached, total:r.total, water:r.water, cost:r.cost};
-      }),
-      totals: {
-        water:t.water, reached:t.reached, costTotal:t.costTotal, balance:t.balance,
-        gypsumProduct:t.gypsumProduct, organic:t.organic, compost:t.compost, cost:t.cost, reserve:t.reserve
-      },
-      halted: res.halted,
-      qc: res.qc
-    };
-  }
-
   function restoreScenarioDraft(){
     try {
-      var saved = JSON.parse(sessionStorage.getItem('soil-scenario-v1'));
-      var draft = saved && saved.draft;
-      if (!draft || ['strict','scenario'].indexOf(draft.mode) < 0 ||
-          !Array.isArray(draft.plots) || draft.plots.length !== DEFAULT_PLOTS.length) return;
-      function restoreFields(defaults, values){
-        var result = clone(defaults);
-        Object.keys(defaults).forEach(function(key){
-          var value = values && values[key];
-          if (typeof defaults[key] === 'number' && Number.isFinite(value)) result[key] = value;
-          if (key === 'ecMethod' && ['saturated','unknown'].indexOf(value) >= 0) result[key] = value;
-          if (key === 'drain' && ['较好','一般','较差'].indexOf(value) >= 0) result[key] = value;
-        });
-        return result;
-      }
-      state.mode = draft.mode;
-      state.params = restoreFields(DEFAULT_PARAMS, draft.params);
-      state.plots = DEFAULT_PLOTS.map(function(pl,i){ return restoreFields(pl, draft.plots[i]); });
-      if (state.plots.some(function(r){ return r.id === draft.selected; })) state.selected = draft.selected;
+      state = restoreDraft(JSON.parse(sessionStorage.getItem('soil-scenario-v1'))?.draft);
     } catch (_) {
       // Invalid or unavailable storage falls back to the report baseline.
     }
-  }
-
-  if (typeof module === 'object' && module.exports) {
-    module.exports = function(scenario){
-      var baseline = {mode:'scenario', plots:clone(DEFAULT_PLOTS), params:clone(DEFAULT_PARAMS)};
-      if (scenario === 'reduced') baseline.params.waterCap = 30;
-      return scenarioSnapshot(baseline, compute(baseline));
-    };
-    return;
   }
 
   /* ================= 初始化 ================= */

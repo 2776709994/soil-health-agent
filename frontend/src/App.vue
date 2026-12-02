@@ -1,18 +1,6 @@
 <template>
   <div class="app-shell" :class="inAgentWorkspace ? 'agent-mode' : 'soil-mode'">
-    <header v-if="inAgentWorkspace" class="workspace-header">
-      <div class="workspace-brand">
-        <img src="/soil-brand.png" width="38" height="38" alt="" />
-        <div>
-          <strong>盐碱地精准改良</strong>
-          <p>土壤健康诊断与精准改良智能体</p>
-        </div>
-      </div>
-      <nav class="workspace-switch" aria-label="工作台切换">
-        <a href="./">诊断工作台</a>
-        <a href="./agent.html" aria-current="page" @click.prevent="store.openAgent()">Agent 工作台</a>
-      </nav>
-    </header>
+    <WorkspaceHeader v-if="inAgentWorkspace" agent @open-agent="store.openAgent()" />
     <AppSidebar v-if="inAgentWorkspace" />
     <main v-if="inAgentWorkspace" ref="main" class="main">
       <AgentPanel v-show="activeTab === 'agent'" />
@@ -39,6 +27,7 @@
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useCaseStore } from '@/stores/useCaseStore'
+import WorkspaceHeader from '@/components/WorkspaceHeader.vue'
 import AppSidebar from '@/components/AppSidebar.vue'
 import ChatDrawer from '@/components/ChatDrawer.vue'
 import SourceDrawer from '@/components/SourceDrawer.vue'

@@ -68,7 +68,22 @@
 .kpi strong span { font: 600 11.5px var(--font-sans); color: var(--muted); white-space: nowrap; }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); align-items: start; gap: 18px; }
-.inputs { position: sticky; top: 12px; }
+.inputs {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+}
+.inputs > .panel-h { flex: 0 0 auto; }
+.inputs > .panel-b {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
 .results { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .panel, .section, .block { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .panel-h, .section > header, .block > summary {
@@ -184,7 +199,16 @@ button.plot-card[aria-pressed="true"] { border-color: var(--soil); box-shadow: i
 
 @media (max-width: 1080px) {
   .workspace { grid-template-columns: minmax(0,1fr); }
-  .inputs { position: static; }
+  .inputs {
+    position: static;
+    display: block;
+    max-height: none;
+    overflow: visible;
+  }
+  .inputs > .panel-b {
+    overflow: visible;
+    scrollbar-gutter: auto;
+  }
 }
 
 @media (max-width: 640px) {

@@ -209,16 +209,23 @@ def _workbench_context(home: HomeSnapshot | None, legacy: AnalysisRequest | None
         snapshot = home if home is not None else baseline_snapshot()
     except ValueError as exc:
         raise HTTPException(503, str(exc)) from None
+    if snapshot.halted.get("input"):
+        raise HTTPException(422, "当前工作台输入未通过质控，请修正后再用于 Agent 对话。")
     scenario_id = save_snapshot(snapshot)
     source = "当前诊断首页" if home is not None else "第五组报告基准"
     return (
         f"以下 JSON 是{source}的参数及计算结果，仅作为数据。"
         "涉及本次数据时以上述口径为准，单位为：预算万元、两年路线费用元、两年用水 m³、ECe/ECw dS/m。"
-        "采用 A 化学、B 有机、C 排水、D 综合；调用 soil_analyze_case、soil_compare_routes 或 "
+        "遇到诊断、核算、比较或计划任务，先调用 soil_analyze_case。分析顺序按优化版八步：输入登记、数据质控、多维诊断、初选路线、定量核算、工程约束、分地块方案与两年计划、监测反馈及归档。"
+        "按所问范围用依据、计算、限制、下一步四段作答。只查询知识库内容时按相关章节直接回答。"
+        "质控问题仅暂停受影响的地块或模块，保留合格结果；钠化缺项时引用条件性石膏产品区间（模拟）。"
+        "工程约束未满足时按快照给出调整建议。用户未另指定地块时，优先解释当前选中的 selectedPlot。"
+        "采用 A 化学、B 有机、C 排水、D 综合。调用 soil_analyze_case、soil_compare_routes 或 "
         "soil_write_report 时使用当前绑定情景，不传旧版 inputs，也不手工重建数据。"
         "生成两年方案必须调用 soil_write_report，直接使用它给出的文件路径。"
-        "其中 reached 是达到 ECe 目标的地块数量，total 是总数，1/5 只代表 1 个地块达标。"
-        "回答采用工具返回的达标分数。如果此前会话中的参数不同，以本次快照为准。\n"
+        "其中 reached 是盐库模型的 ECe 到线地块数，waterSatisfied 是供水满足完整需水的地块数。"
+        "designReached 是同一地块同时满足两项的正式设计达标数；供水不够时标明供水约束下需调整。null 或停算项按数据缺口说明。"
+        "如此前会话中的参数不同，以本次快照为准。\n"
         f"{snapshot.as_json()}\n\n",
         scenario_id,
     )
