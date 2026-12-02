@@ -363,8 +363,8 @@ tr.marked>*:first-child{box-shadow:inset 3px 0 0 var(--green-2)}
   background:var(--card);color:var(--green);
   box-shadow:inset 0 0 0 1px var(--line),0 1px 2px rgba(60,45,20,.10);
 }
-.scenario-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
-.scenario-stat{background:var(--green-soft);border:1px solid var(--green-line);border-radius:12px;padding:11px 15px}
+.scenario-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.scenario-stat{display:flex;flex-direction:column;justify-content:space-between;background:var(--green-soft);border:1px solid var(--green-line);border-radius:12px;padding:11px 15px}
 .scenario-stat span{display:block;font-size:.76rem;color:var(--muted)}
 .scenario-stat output{display:block;font-family:var(--serif);font-weight:700;font-size:1.6rem;line-height:1.45;color:var(--green);font-variant-numeric:tabular-nums}
 .bars{display:grid;gap:10px;margin:8px 0 14px}
@@ -523,7 +523,9 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
   .stat:last-child{grid-column:1/-1;padding-left:0;border-left:0;border-top:1px solid rgba(244,238,221,.16)}
   .quick-answer{padding:16px 18px 16px 20px}
   .quick-answer p{font-size:1rem}
-  .bento,.grid-2,.grid-3,.formula-grid,.scenario-stats{grid-template-columns:1fr}
+  .bento,.grid-2,.grid-3,.formula-grid{grid-template-columns:1fr}
+  .scenario-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .scenario-stat{padding:9px 11px}
   .bento .cell.wide{grid-column:auto}
   .chapter{padding:44px 0 12px}
   .chapter-head{gap:14px;margin-bottom:14px}
@@ -680,12 +682,12 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
         <div class="cell"><b>60 万 / 2 年</b><span>预算上限，含 10% 预备费口径</span></div>
         <div class="cell"><b>40 → 30</b><span>额外淋洗水上限；减水 25% 是关键测试</span></div>
         <div class="cell"><b>5.8 → 3.50</b><span>S05 初始 ECe 与两年目标</span></div>
-        <div class="cell wide"><b>D 综合 · 5/5 · 38.3 万</b><p>盐分目标全达标，额外用水约 1.45 万 m³，预算余约 21.7 万元，石膏产品约 79.5 t（85% 纯度）。</p></div>
+        <div class="cell wide"><b>D 综合 · 5/5 · 38.3 万</b><p>基准情景的预测盐分和供水条件均达标，额外用水约 1.45 万 m³，预算余约 21.7 万元，石膏产品约 79.5 t（85% 纯度）。</p></div>
       </div>
       <div class="callout green">
         <h4>最容易被抓的三句话</h4>
         <ul>
-          <li>「5/5 只是<strong>盐分</strong>达标」，不等于钠化、压实、肥力都解决了。</li>
+          <li>正式达标同时要求预测 ECe 到目标和供水满足完整需水。钠化、压实和肥力需另行检查。</li>
           <li>「pH 9.5 只能说明<strong>碱性强</strong>」，没有 ESP/SAR/CEC 就不能判钠化程度。</li>
           <li>「这些是<strong>教学模拟</strong>」，不能直接指导施工，必须补测和现场核实。</li>
         </ul>
@@ -740,7 +742,7 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
 
       <div class="callout green">
         <h4>一条主线</h4>
-        <p>报告按题面的五个模块展开：<strong>输入与质控 → 知识与规则 → 定量与决策 → 交互与输出 → 测试与复现</strong>。前面是背景和总体设计，后面是讨论。<strong>所有数字都从第 5 章出来</strong>，第 6、7 章只是证明这些数字能改、能验。</p>
+        <p>诊断工作台按《Agent 运行流程（优化版）》组织。<strong>输入 → 质控 → 诊断 → 初选路线 → 核算 → 约束检查 → 分地块方案 → 监测反馈与归档</strong>。异常字段在输入区提示，合格地块继续核算。</p>
       </div>
 
       <div class="table-wrap mobile-cards text-cards" aria-label="报告章节导读" role="region">
@@ -927,7 +929,7 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
       <details>
         <summary>为什么要取较大值？37.1 又怎么变成全田用水？</summary>
         <div class="body">
-          <p>两种算式都在估计<strong>同一份额外淋洗水</strong>：一个保证盐平衡不恶化，一个保证两年能达标。取较大值可以同时覆盖两个要求；如果较大值超过上限，就只按上限投水，再回头检查目标还能否达到。</p>
+          <p>两种算式都在估计<strong>同一份额外淋洗水</strong>。Wm 对应维持盐平衡，Wr 对应两年的盐库削减目标。取较大值作为完整需水量。如果上限更低，就按上限估算两年后的 ECe，同时把该地块的供水条件标为「需调整」。</p>
           <p>S05 有 40 亩，按 37.1 m³/(亩·年) 计划，两年约用 37.1 × 40 × 2 ≈ 2,970 m³。五块地分别算再相加，基准方案约 <strong>1.45 万 m³</strong>；按上限计算最多是 40 × 200 × 2＝<strong>1.60 万 m³</strong>。</p>
         </div>
       </details>
@@ -950,7 +952,7 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
         <div class="scenario-head">
           <div>
             <h3 class="scenario-title">动手练：只减额外用水上限</h3>
-            <p class="small" style="margin:4px 0 0">其他条件不变，只把上限从 40 改成 30，观察达标数的变化。</p>
+            <p class="small" style="margin:4px 0 0">把额外用水上限从 40 改成 30。正式达标同时要求预测 ECe 到目标和供水够用。上限单位为 m³/(亩·年)。</p>
           </div>
           <div class="seg" role="group" aria-label="选择供水情景">
             <button type="button" data-cap="40" aria-pressed="true">基准 40</button>
@@ -959,33 +961,34 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
         </div>
 
         <div class="scenario-stats" aria-live="polite">
-          <div class="scenario-stat"><span>两年后 ECe 达标地块</span><output id="reach">5 / 5</output></div>
+          <div class="scenario-stat"><span>正式达标地块</span><output id="qualified">5 / 5</output></div>
+          <div class="scenario-stat"><span>预测 ECe 到目标</span><output id="reach">5 / 5</output></div>
+          <div class="scenario-stat"><span>满足完整需水</span><output id="water-satisfied">5 / 5</output></div>
           <div class="scenario-stat"><span>S05 两年后 ECe（dS/m）</span><output id="s05">3.50</output></div>
-          <div class="scenario-stat"><span>额外用水上限（m³/(亩·年)）</span><output id="cap">40</output></div>
         </div>
 
         <div class="bars" id="bars" aria-hidden="true"></div>
-        <div class="legend-bars"><span><i style="background:#cfc2a6"></i>目标 ECe</span><span><i style="background:#3f6b52"></i>两年后 ECe（达标）</span><span><i style="background:#b8604a"></i>未达标</span></div>
+        <div class="legend-bars"><span><i style="background:#cfc2a6"></i>目标 ECe</span><span><i style="background:#3f6b52"></i>预测到目标</span><span><i style="background:#b8604a"></i>预测高于目标</span></div>
 
-        <p id="scenario-message" class="scenario-message">按报告基准和排水改善假设，五块地均达到各自的 ECe 模拟目标。</p>
-        <noscript><p class="small">当上限降到 30 m³/(亩·年) 时，达标从 5/5 变为 1/5，S05 两年后约为 5.00 dS/m。</p></noscript>
+        <p id="scenario-message" class="scenario-message">按报告基准和排水改善假设，五块地的预测 ECe 均到目标，完整需水量也都在上限内。</p>
+        <noscript><p class="small">上限降到 30 m³/(亩·年) 时，正式达标为 0/5。预测 ECe 到目标为 1/5，满足完整需水为 0/5，S05 两年后预测 ECe 约 5.00 dS/m。</p></noscript>
 
         <details>
           <summary>看五块地的具体数字</summary>
           <div class="body">
             <div class="table-wrap mobile-cards scenario-cards" style="margin:0" tabindex="0" role="region" aria-label="供水情景分地块结果">
               <table>
-                <thead><tr><th scope="col">地块</th><th scope="col">当前 ECe</th><th scope="col">目标 ECe</th><th scope="col">两年后 ECe</th><th scope="col">模拟结果</th></tr></thead>
+                <thead><tr><th scope="col">地块</th><th scope="col">当前 ECe</th><th scope="col">目标 ECe</th><th scope="col">两年后 ECe</th><th scope="col">完整需水量</th><th scope="col">供水条件</th><th scope="col">正式判定</th></tr></thead>
                 <tbody id="scenario-rows">
-                  <tr><th scope="row">S01</th><td data-label="当前 ECe">2.10</td><td data-label="目标 ECe">2.00</td><td data-label="两年后 ECe">2.00</td><td data-label="模拟结果">达标</td></tr>
-                  <tr><th scope="row">S02</th><td data-label="当前 ECe">3.20</td><td data-label="目标 ECe">2.20</td><td data-label="两年后 ECe">2.20</td><td data-label="模拟结果">达标</td></tr>
-                  <tr><th scope="row">S03</th><td data-label="当前 ECe">4.00</td><td data-label="目标 ECe">2.50</td><td data-label="两年后 ECe">2.50</td><td data-label="模拟结果">达标</td></tr>
-                  <tr><th scope="row">S04</th><td data-label="当前 ECe">5.00</td><td data-label="目标 ECe">3.00</td><td data-label="两年后 ECe">3.00</td><td data-label="模拟结果">达标</td></tr>
-                  <tr><th scope="row">S05</th><td data-label="当前 ECe">5.80</td><td data-label="目标 ECe">3.50</td><td data-label="两年后 ECe">3.50</td><td data-label="模拟结果">达标</td></tr>
+                  <tr><th scope="row">S01</th><td data-label="当前 ECe">2.10</td><td data-label="目标 ECe">2.00</td><td data-label="两年后 ECe">2.00</td><td data-label="完整需水量">31.9</td><td data-label="供水条件">满足</td><td data-label="正式判定">达标</td></tr>
+                  <tr><th scope="row">S02</th><td data-label="当前 ECe">3.20</td><td data-label="目标 ECe">2.20</td><td data-label="两年后 ECe">2.20</td><td data-label="完整需水量">37.0</td><td data-label="供水条件">满足</td><td data-label="正式判定">达标</td></tr>
+                  <tr><th scope="row">S03</th><td data-label="当前 ECe">4.00</td><td data-label="目标 ECe">2.50</td><td data-label="两年后 ECe">2.50</td><td data-label="完整需水量">39.9</td><td data-label="供水条件">满足</td><td data-label="正式判定">达标</td></tr>
+                  <tr><th scope="row">S04</th><td data-label="当前 ECe">5.00</td><td data-label="目标 ECe">3.00</td><td data-label="两年后 ECe">3.00</td><td data-label="完整需水量">35.4</td><td data-label="供水条件">满足</td><td data-label="正式判定">达标</td></tr>
+                  <tr><th scope="row">S05</th><td data-label="当前 ECe">5.80</td><td data-label="目标 ECe">3.50</td><td data-label="两年后 ECe">3.50</td><td data-label="完整需水量">37.1</td><td data-label="供水条件">满足</td><td data-label="正式判定">达标</td></tr>
                 </tbody>
               </table>
             </div>
-            <p class="small" style="margin:8px 0 0">这两组取自原项目基准与减水测试，其他条件保持相同。模型在净排盐 ≤ 0 时按 ECe 不下降处理，未模拟返盐累积。</p>
+            <p class="small" style="margin:8px 0 0">数据见报告表 6 和第 6.3 节。ECe 单位为 dS/m，完整需水量单位为 m³/(亩·年)。模型在净排盐 ≤ 0 时按 ECe 不下降处理。</p>
           </div>
         </details>
       </div>
@@ -1008,20 +1011,20 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
 
       <div class="table-wrap mobile-cards route-cards" tabindex="0" role="region" aria-label="报告表9路线摘要">
         <table>
-          <thead><tr><th scope="col">路线</th><th scope="col">做什么</th><th scope="col">ECe 达标</th><th scope="col">主要限制</th></tr></thead>
+          <thead><tr><th scope="col">路线</th><th scope="col">做什么</th><th scope="col">预测 ECe 到目标</th><th scope="col">主要限制</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><span class="tag">A 化学</span></th><td data-label="措施">石膏调理＋淋洗</td><td data-label="ECe 达标">3/5</td><td data-label="主要限制">S04、S05 先解决排水</td></tr>
-            <tr><th scope="row"><span class="tag">B 有机</span></th><td data-label="措施">堆肥＋补有机肥＋深松</td><td data-label="ECe 达标">3/5</td><td data-label="主要限制">改善肥力与结构，重地块仍需排盐</td></tr>
-            <tr><th scope="row"><span class="tag">C 排水</span></th><td data-label="措施">暗管＋淋洗＋耐盐品种</td><td data-label="ECe 达标">5/5</td><td data-label="主要限制">达的是盐分目标，钠化、压实和培肥仍要处理</td></tr>
-            <tr class="marked"><th scope="row"><span class="tag green">D 综合</span></th><td data-label="措施">按地块组合排水、调理和培肥</td><td data-label="ECe 达标">5/5</td><td data-label="主要限制">依赖排水工程、材料质量与补测结果</td></tr>
+            <tr><th scope="row"><span class="tag">A 化学</span></th><td data-label="措施">石膏调理＋淋洗</td><td data-label="预测 ECe 到目标">3/5</td><td data-label="主要限制">S04、S05 先解决排水</td></tr>
+            <tr><th scope="row"><span class="tag">B 有机</span></th><td data-label="措施">堆肥＋补有机肥＋深松</td><td data-label="预测 ECe 到目标">3/5</td><td data-label="主要限制">改善肥力与结构，重地块仍需排盐</td></tr>
+            <tr><th scope="row"><span class="tag">C 排水</span></th><td data-label="措施">暗管＋淋洗＋耐盐品种</td><td data-label="预测 ECe 到目标">5/5</td><td data-label="主要限制">钠化、压实和培肥仍要处理</td></tr>
+            <tr class="marked"><th scope="row"><span class="tag green">D 综合</span></th><td data-label="措施">按地块组合排水、调理和培肥</td><td data-label="预测 ECe 到目标">5/5</td><td data-label="主要限制">依赖排水工程、材料质量与补测结果</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="caption">表 2　路线比较（报告表 9 摘要）。达标 = 两年后估算 ECe ≤ 该地块目标。</p>
+      <p class="caption">表 2　报告表 9 的模型预测摘要。正式达标还要核对完整需水，以当前工作台的双条件判定为准。</p>
 
       <div class="callout green">
-        <h4>5/5 达标是指什么？</h4>
-        <p>五块地两年后估算的 ECe 都低于或等于各自的目标，例如 S05 的目标是 3.5。<strong>这个数只衡量盐分</strong>；要判断综合改良效果，还要分别检查钠化、土壤结构、肥力和排水。</p>
+        <h4>怎么读表里的 5/5？</h4>
+        <p>五块地两年后估算的 ECe 都低于或等于各自的目标，例如 S05 的目标是 3.5。正式达标需同时满足完整需水。综合改良还要检查钠化、土壤结构、肥力和排水。</p>
       </div>
 
       <p><strong>报告在基准情景下推荐 D。</strong>D 的盐分目标与 C 一样达到 5/5，还覆盖结构、肥力和疑似钠化。两年约 <strong>38.3 万元</strong>、额外用水约 <strong>1.45 万 m³</strong>，对应约 21.7 万元预算余量。报告模拟石膏产品合计约 79.5 t，用量和暗管效果均以情景输入成立为前提。</p>
@@ -1064,19 +1067,31 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
       </div>
 
       <div class="grid-2">
-        <article class="card accent"><h4>工作台算数</h4><p>输入一改，首页立即按固定公式重算水盐、费用和达标数。情景模式可以用学生模拟值；严格模式保留缺项，对钠化和精确石膏量给出限制。</p></article>
-        <article class="card accent"><h4>Agent 解读</h4><p>点击「重新分析」，Agent 读取那一刻的参数和计算结果，生成路线说明与下一步。成功后会留诊断记录，可按当时条件导出四路线方案。联网搜索可供补查出处。</p></article>
+        <article class="card accent"><h4>工作台算数</h4><p>改条件就重新质控、诊断、推理和核算，更新路线比较。情景模式可用标注的学生模拟值。严格模式遇到关键数据缺失，就暂停对应的核算并提示补测。</p></article>
+        <article class="card accent"><h4>Agent 解读</h4><p>点击「重新分析」，Agent 读取那一刻的参数和计算结果，按依据、计算、限制、下一步给出说明。成功后会留诊断记录，可按当时条件导出四路线方案。联网搜索可供补查出处。</p></article>
       </div>
 
       <div class="callout green">
         <h4>用一句话讲清三者关系</h4>
-        <p><strong>Excel 可以人工复算，工作台用程序重复同一套计算，Agent 根据当前表格用语言解释方案。</strong>核对答辩数字时，回到当时的输入和计算表——Agent 不产生数字，只解释数字。</p>
+        <p><strong>Excel 用来复算，工作台执行规则和公式，Agent 根据当前运行结果解释方案。</strong>核对答辩数字时，回到当时的输入和计算表。</p>
       </div>
+
+      <details>
+        <summary>三个判定点和三个反馈闭环</summary>
+        <div class="body">
+          <ul>
+            <li><strong>D1 看质控。</strong>有误的地块提示补录，其他地块照常。缺测字段只暂停相关模块。</li>
+            <li><strong>D2 看钠化数据。</strong>ESP、SAR、CEC 有缺项时只提示疑似碱性障碍，石膏仅给注明假设的估算区间与补测要求。</li>
+            <li><strong>D3 看水、预算和物料。</strong>条件不足时，可调整目标、分期、外购或改路线，再返回初选路线并重算。</li>
+            <li><strong>监测反馈。</strong>第二年监测未达标时，用新测数据更新情景，重新质控后回到诊断。D1 退回、D3 调整和监测反馈对应三个闭环。</li>
+          </ul>
+        </div>
+      </details>
 
       <h3>三分钟演示脚本</h3>
       <ol class="steps">
-        <li><strong>恢复基准</strong><p>打开工作台，指一下 <strong>5/5</strong> 和 <strong>S05 的 3.50</strong>，说明这是报告基准 + 排水改善假设。</p></li>
-        <li><strong>改一个数</strong><p>把额外淋洗水上限从 <strong>40 改成 30</strong>，表格即时变成 <strong>1/5</strong>，S05 约 <strong>5.00</strong>。解释：水少了，部分地块净排盐变负，模型按不下降处理。</p></li>
+        <li><strong>恢复基准</strong><p>恢复报告基准，从输入质控开始看右侧诊断、路线和核算。基准下，预测 ECe 到目标和满足完整需水都是 <strong>5/5</strong>，S05 预测约 <strong>3.50</strong>。</p></li>
+        <li><strong>改一个数</strong><p>把额外淋洗水上限从 <strong>40 改成 30</strong>。预测 ECe 到目标变为 1/5，满足完整需水为 0/5，<strong>正式达标 0/5</strong>。S05 的预测 ECe 约 5.00。</p></li>
         <li><strong>让 Agent 解释</strong><p>点「重新分析」，让它说明为什么要调整投水与改良次序；切到严格模式，指出 ESP／SAR／CEC 的缺口。</p></li>
       </ol>
 
@@ -1085,12 +1100,12 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
         <table class="compact">
           <thead><tr><th scope="col">编号</th><th scope="col">测什么</th><th scope="col">应触发的结果</th></tr></thead>
           <tbody>
-            <tr><th scope="row">T1</th><td>基准情景能复算</td><td>5/5 达标，S05 = 3.50，与人工复算一致</td></tr>
+            <tr><th scope="row">T1</th><td>基准情景能复算</td><td>预测 ECe 到目标 5/5，满足完整需水 5/5，S05 预测 3.50</td></tr>
             <tr><th scope="row">T2</th><td>相同 ECe、不同排水</td><td>排水差的地块建议改为「先排水」，不被盐分单一指标覆盖</td></tr>
-            <tr><th scope="row">T3</th><td>EC 测定方法缺失</td><td>停算盐分分级与产量潜力，提示按 ECe 重测</td></tr>
+            <tr><th scope="row">T3</th><td>EC 测定方法缺失</td><td>停算盐分分级、相对产量潜力和水盐核算，提示按 ECe 重测</td></tr>
             <tr><th scope="row">T4</th><td>缺 ESP/SAR/CEC 却要求精确石膏</td><td>拒绝给精确用量，只给条件性公式与补测清单</td></tr>
             <tr><th scope="row">T5</th><td>原料供应不足</td><td>报出干基缺口（240 − 90 = 150 t），提示降面积或外购</td></tr>
-            <tr><th scope="row">T6</th><td>额外供水上限降低 25%</td><td>达标从 5/5 降到 1/5，S05 约 5.00</td></tr>
+            <tr><th scope="row">T6</th><td>额外供水上限降低 25%</td><td>预测 ECe 到目标 1/5，完整需水均超上限，正式达标 0/5</td></tr>
           </tbody>
         </table>
       </div>
@@ -1100,7 +1115,7 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
         <summary>演示前必做的三件保险（断网、报错、卡住怎么办）</summary>
         <div class="body">
           <ul>
-            <li><strong>截好图：</strong>基准 5/5、减水 1/5、六组测试结果各一张，存在本地，网络或服务异常时直接放图讲。</li>
+            <li><strong>截好图。</strong>保存基准、减水和六组测试各一张。两组情景截图都要拍到 ECe 预测和供水判定。</li>
             <li><strong>本地跑：</strong>工作台可本机运行，不依赖外网；提前 10 分钟启动并刷新一次，确认页面能加载。</li>
             <li><strong>只改一个数：</strong>现场只动「水上限 40→30」，其余参数不要碰；改完立刻切回基准或说明「现在停在减水情境」。</li>
           </ul>
@@ -1145,7 +1160,7 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
               <p>第二件事是怎么算。我们用 S05 走一遍。第一步估盐库：一亩 666.7 平方米，耕层 0.2 米，容重 1.60，土重约 213 吨；按报告的换算系数，ECe 5.8 对应每亩约 <em>396 公斤</em>可溶盐。要从 5.8 降到目标 3.5，需要净移除约 <em>157 公斤</em>。</p>
               <p>第二步定额：维持盐平衡的 Wm 约 17.6，为两年达标反推的 Wr 约 37.1，取较大值再按上限封顶，得到 <em>37.1 立方米每亩每年</em>。</p>
               <p>第三步算净排盐：年排出减灌水带入，约 78.5 公斤每亩每年，两年正好约 157 公斤，模型估算 ECe 到 <em>3.50</em>。</p>
-              <p>五块地都这样算，再比较四条路线。A 化学调理 3/5 达标，B 有机 3/5，C 排水加淋洗 5/5，D 按地块组合也是 5/5。我们推荐 D，因为 5/5 只说明盐分达标，D 还处理结构、肥力和疑似钠化。D 基准两年约 <em>38.3 万元</em>，额外用水约 <em>1.45 万立方米</em>，预算还剩约 21.7 万元，石膏产品约 79.5 吨，按 85% 纯度折算。</p>
+              <p>五块地算完再比较四条路线。按报告表 9 的盐分预测，A、B 各 3 块地到目标，C、D 都有 5 块。基准下 D 也满足完整需水，还兼顾结构、肥力和疑似钠化。D 两年约 <em>38.3 万元</em>，额外用水约 <em>1.45 万立方米</em>，模拟石膏产品约 79.5 吨。</p>
             </div>
           </div>
         </div>
@@ -1154,10 +1169,10 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
           <div class="script-time">3:15–4:20<span>约 260 字</span></div>
           <div class="script-text">
             <div class="say">
-              <p>下面演示。工作台现在恢复的是报告基准：达标 5/5，S05 两年后 3.50。</p>
-              <p>我把额外淋洗水上限从 40 改成 30，表格立刻变成 <em>1/5</em>，S05 约 <em>5.00</em>。原因是可用水少了，部分地块净排盐变成负的，模型就按不下降处理。</p>
-              <p>再点重新分析，Agent 会读当前参数，解释为什么要把投水和改良次序往前提；切到严格模式，它会保留 ESP、SAR、CEC 的缺口，不给精确石膏量。</p>
-              <p>这里说明三者关系：Excel 能人工复算，工作台用程序重复同一套计算，<em>Agent 只负责用语言解释，不改数</em>。</p>
+              <p>下面演示。先看输入是否通过质控，再诊断、初选路线、核算并检查约束。基准下，预测 ECe 到目标和满足完整需水的都是 5 块地，S05 预测降到 3.50。</p>
+              <p>我把额外淋洗水上限从 40 改成 30。模型预测只有 S01 的 ECe 到目标。五块地的完整需水都超过 30，按双条件判断，<em>正式达标 0/5</em>。S05 的预测 ECe 约 <em>5.00</em>。</p>
+              <p>再点重新分析，Agent 会按依据、计算、限制和下一步说明当前情景，比如先排水、再分期淋洗。切到严格模式，缺 ESP、SAR、CEC 时会提示补测，并暂停精确的石膏用量估算。</p>
+              <p>Excel 用于复算，工作台负责执行规则和公式，<em>Agent 解读这次运行的结果</em>。</p>
             </div>
           </div>
         </div>
@@ -1167,7 +1182,7 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
           <div class="script-text">
             <div class="say">
               <p>最后说适用边界。这些数是 0–20 厘米、两年期的<em>教学模拟</em>，不能直接指导施工。上台前要补测 EC 方法、ESP、SAR、CEC、离子组成、地下水和排水去向，核实材料品质和价格，再用田间监测校正。</p>
-              <p>我们最有把握的是两件事：<em>计算可以复现</em>，人工复算和六组测试都能对上；<em>情景之间的相对差别可靠</em>——水从 40 降到 30，达标从 5 块掉到 1 块，这个方向不会变。</p>
+              <p>人工复算和六组测试能核对模型输出。以这次减水为例，五块地的完整供水都不够，下一步要核实现场数据，再调整实施顺序和分期目标。</p>
               <p>汇报完毕，谢谢老师。</p>
             </div>
           </div>
@@ -1184,7 +1199,7 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
       <div class="grid-3">
         <div class="card"><h4>留（1 分钟）</h4><p>任务 + S05 一行数据 + 三个问题（盐、结构、排水）。</p></div>
         <div class="card"><h4>留（1 分钟）</h4><p>S05 的 37.1 与 3.50，一句话说清「取大值再封顶」。</p></div>
-        <div class="card"><h4>留（1 分钟）</h4><p>四条路线 + 推荐 D + 演示 40→30 的 5/5→1/5 + 一句边界。</p></div>
+        <div class="card"><h4>留（1 分钟）</h4><p>推荐 D。演示上限降到 30 后预测 ECe 到目标 1/5，按双条件正式达标 0/5。最后讲一句边界。</p></div>
       </div>
       <p class="small">砍掉的内容：术语展开、材料与费用明细、六组测试编号。这些留到问答再讲。</p>
     </section>
@@ -1246,12 +1261,13 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
         <summary>减水后为什么 S02、S03 反而不降盐？</summary>
         <div class="body ans">
           <p><b>因为净排盐变成负值。</b>可用水减少后，淋洗带走的盐少于灌溉带入的盐，模型按「ECe 不下降」处理，并且没有模拟返盐累积。这是模型边界，不是真实情况。</p>
+          <p>减水时只有 S01 的预测 ECe 到目标。S01 的完整需水是 31.9 m³/(亩·年)，也超过 30 的上限，因此五块地的供水条件都要调整。</p>
         </div>
       </details>
       <details class="qa">
         <summary>C 也 5/5，为什么报告还推荐 D？</summary>
         <div class="body ans">
-          <p><b>5/5 只衡量盐分。</b>C 主要解决排水和盐分；D 还处理化学调理、结构和肥力，所以在基准假设下推荐综合路线。多花的钱买的是盐分以外的问题被覆盖。</p>
+          <p><b>表 9 的 5/5 统计的是两年后预测 ECe。</b>实际比较还要核对完整需水和其他约束。C 主要解决排水和盐分，D 还兼顾化学调理、结构和肥力。</p>
         </div>
       </details>
 
@@ -1297,7 +1313,7 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
       <details class="qa">
         <summary>Agent 断网或报错，演示怎么办？</summary>
         <div class="body ans">
-          <p><b>切到本地工作台 + 截图。</b>核心演示只是改一个水上限看达标数变化，本地就能跑；异常时放预存截图并口头说明，不影响结论表达。</p>
+          <p><b>切到本地工作台或展示截图。</b>现场改水上限，比较预测 ECe 和完整需水判定。服务异常时，用预存截图讲这两项结果。</p>
         </div>
       </details>
       <details class="qa">
@@ -1348,7 +1364,7 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
 
       <h3>上台前 10 分钟</h3>
       <div class="grid-2">
-        <div class="card"><h4>设备与素材</h4><p>工作台已启动并刷新；基准 5/5、减水 1/5 两组截图在桌面；报告 PDF 定位到表 8、表 9；Excel 打开到 10_人工复算；PPT 与投影比例已确认。</p></div>
+        <div class="card"><h4>设备与素材</h4><p>刷新工作台，备好基准和减水截图。截图应包含预测 ECe 和完整需水判定。报告定位到表 8、表 9 和第 6.3 节，Excel 打开到 10_人工复算，确认 PPT 与投影比例。</p></div>
         <div class="card"><h4>口径与配合</h4><p>全组统一用「报告数值讲结论、屏幕数值讲改参」；谁讲演示、谁答数据、谁答 Agent 提前定好；准备一张 A4 速记（本页最后一节）。</p></div>
       </div>
 
@@ -1373,7 +1389,7 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
           <thead><tr><th scope="col">错误说法</th><th scope="col">正确说法</th></tr></thead>
           <tbody>
             <tr><td>「pH 9.5，所以是重度钠化」</td><td>pH 只说明碱性强，钠化要 ESP/SAR/CEC</td></tr>
-            <tr><td>「5/5 达标，所以土完全改好了」</td><td>5/5 只指 ECe 盐分达标</td></tr>
+            <tr><td>「5/5 达标，所以土完全改好了」</td><td>双条件达标衡量盐分预测和供水，综合效果还要监测钠化、结构、肥力及排水</td></tr>
             <tr><td>「出苗率提高了，说明措施有效」</td><td>出苗率是现状描述，不是措施效果</td></tr>
             <tr><td>「EC1:5 是 0.3，相当于 ECe 0.3」</td><td>口径不同，不能直接换算或套阈值</td></tr>
             <tr><td>「80 t 秸秆能出 80 t 堆肥」</td><td>按得率折算，原料≠成品</td></tr>
@@ -1412,7 +1428,7 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
             <li>水带进盐也带走盐，净排盐为正才降盐。</li>
             <li>排水不通，淋洗白做。</li>
             <li>缺 ESP/SAR/CEC，只给条件性建议。</li>
-            <li>5/5 是盐分达标，不是全部达标。</li>
+            <li>减水至 30 时，预测 ECe 到目标 1/5，按双条件正式达标 0/5。</li>
           </ol>
         </div>
       </div>
@@ -1496,28 +1512,29 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
 
   /* ---------- 情景切换 ---------- */
   var PLOTS = [
-    { id: "S01", current: 2.10, target: 2.00 },
-    { id: "S02", current: 3.20, target: 2.20 },
-    { id: "S03", current: 4.00, target: 2.50 },
-    { id: "S04", current: 5.00, target: 3.00 },
-    { id: "S05", current: 5.80, target: 3.50 }
+    { id: "S01", target: 2.00, waterNeeded: 31.9 },
+    { id: "S02", target: 2.20, waterNeeded: 37.0 },
+    { id: "S03", target: 2.50, waterNeeded: 39.9 },
+    { id: "S04", target: 3.00, waterNeeded: 35.4 },
+    { id: "S05", target: 3.50, waterNeeded: 37.1 }
   ];
   var SCENARIOS = {
     "40": {
       results: [2.00, 2.20, 2.50, 3.00, 3.50],
-      message: "按报告基准和排水改善假设，五块地均达到各自的 ECe 模拟目标。"
+      message: "按报告基准和排水改善假设，五块地的预测 ECe 均到目标，完整需水量也都在上限内。"
     },
     "30": {
       results: [2.00, 3.20, 4.00, 4.17, 5.00],
-      message: "只有 S01 达标。S02、S03 的净排盐为负，模型保持其初值；S04、S05 可降盐，但降不到原定目标。"
+      message: "只有 S01 的预测 ECe 到目标。五块地的完整需水量都超过 30，供水条件均需调整。"
     }
   };
 
   var buttons = Array.prototype.slice.call(document.querySelectorAll(".seg button"));
   var rows = Array.prototype.slice.call(document.querySelectorAll("#scenario-rows tr"));
+  var qualifiedEl = document.getElementById("qualified");
   var reachEl = document.getElementById("reach");
+  var waterSatisfiedEl = document.getElementById("water-satisfied");
   var s05El = document.getElementById("s05");
-  var capEl = document.getElementById("cap");
   var msgEl = document.getElementById("scenario-message");
   var barsEl = document.getElementById("bars");
   var SCALE = 6;
@@ -1537,13 +1554,21 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
     var scenario = SCENARIOS[cap];
     if (!scenario) return;
     var reached = 0;
+    var waterSatisfied = 0;
+    var qualified = 0;
 
     rows.forEach(function (row, i) {
       var value = scenario.results[i];
-      var ok = Number(value) <= Number(PLOTS[i].target) + 1e-9;
-      if (ok) reached += 1;
-      if (row.cells[3]) row.cells[3].textContent = Number(value).toFixed(2);
-      if (row.cells[4]) row.cells[4].textContent = ok ? "达标" : "未达标";
+      var plot = PLOTS[i];
+      var reachesTarget = value <= plot.target + 1e-9;
+      var satisfiesWaterNeed = plot.waterNeeded <= Number(cap);
+      if (reachesTarget) reached += 1;
+      if (satisfiesWaterNeed) waterSatisfied += 1;
+      if (reachesTarget && satisfiesWaterNeed) qualified += 1;
+      row.cells[3].textContent = value.toFixed(2);
+      row.cells[4].textContent = plot.waterNeeded.toFixed(1);
+      row.cells[5].textContent = satisfiesWaterNeed ? "满足" : "需调整";
+      row.cells[6].textContent = reachesTarget && satisfiesWaterNeed ? "达标" : "未达标";
       row.classList.toggle("marked", i === 4);
     });
 
@@ -1563,9 +1588,10 @@ details .body p,details .body li{font-size:.93rem;line-height:1.9;color:var(--in
       });
     }
 
-    if (reachEl) reachEl.textContent = reached + " / 5";
+    qualifiedEl.textContent = qualified + " / " + PLOTS.length;
+    if (reachEl) reachEl.textContent = reached + " / " + PLOTS.length;
+    if (waterSatisfiedEl) waterSatisfiedEl.textContent = waterSatisfied + " / " + PLOTS.length;
     if (s05El) s05El.textContent = Number(scenario.results[4]).toFixed(2);
-    if (capEl) capEl.textContent = cap;
     if (msgEl) msgEl.textContent = scenario.message;
 
     buttons.forEach(function (button) {
