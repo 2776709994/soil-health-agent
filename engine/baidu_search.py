@@ -4,16 +4,14 @@ from __future__ import annotations
 import json
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request
+
+from .net import open_url
 
 from server.providers import baidu_api_key
 
 ENDPOINT = "https://qianfan.baidubce.com/v2/ai_search/web_search"
 
-
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
 
 
 def search_web(query: str, count: int = 5) -> dict:
@@ -38,7 +36,7 @@ def search_web(query: str, count: int = 5) -> dict:
         }, ensure_ascii=False).encode(),
     )
     try:
-        with build_opener(NoRedirect).open(request, timeout=12) as response:
+        with open_url(request, timeout=12) as response:
             data = json.loads(response.read(1_000_000))
     except HTTPError as exc:
         message = {

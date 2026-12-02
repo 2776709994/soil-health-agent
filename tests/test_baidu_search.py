@@ -25,7 +25,7 @@ def test_baidu_shapes_results_and_keeps_source_links(monkeypatch):
             assert payload["resource_type_filter"] == [{"type": "web", "top_k": 1}]
             return io.BytesIO(json.dumps(data).encode())
 
-    monkeypatch.setattr(baidu_search, "build_opener", lambda _: SearchEndpoint())
+    monkeypatch.setattr(baidu_search, "open_url", SearchEndpoint().open)
     result = baidu_search.search_web(" 盐碱地 ", count=1)
     assert result == {"status": "ok", "source": "百度搜索", "results": [{
         "title": "原始发布", "url": "https://example.com/standard",
