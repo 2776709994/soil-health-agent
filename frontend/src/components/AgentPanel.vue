@@ -156,7 +156,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useCaseStore } from '@/stores/useCaseStore'
 import MarkdownView from '@/components/MarkdownView.vue'
@@ -193,14 +193,24 @@ const suggestions = [
   '用当前情景生成第五组四路线两年实施与监测计划，给出保存路径和简短摘要。',
 ]
 
-const homeScenario = readHomeScenario()
+const homeScenario = ref(readHomeScenario())
+const refreshScenario = () => { homeScenario.value = readHomeScenario() }
+onMounted(() => {
+  window.addEventListener('storage', refreshScenario)
+  window.addEventListener('pageshow', refreshScenario)
+})
+onUnmounted(() => {
+  window.removeEventListener('storage', refreshScenario)
+  window.removeEventListener('pageshow', refreshScenario)
+})
 const exporting = ref(false)
 const exportStatus = ref('')
 async function exportPlan() {
   exporting.value = true
   exportStatus.value = '正在导出方案…'
   try {
-    await downloadGroupReport({ snapshot: readHomeScenario() })
+    refreshScenario()
+    await downloadGroupReport({ snapshot: homeScenario.value })
     exportStatus.value = '两年方案已生成。'
     await refreshArtifacts()
   } catch (err) {

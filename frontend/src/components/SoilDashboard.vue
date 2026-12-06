@@ -4,10 +4,10 @@ import WorkspaceHeader from './WorkspaceHeader.vue'
 import AppIcon from './AppIcon.vue'
 import SoilNumberField from './SoilNumberField.vue'
 import { request } from '../api/analysis.js'
-import { downloadGroupReport } from '../api/groupScenario.js'
+import { downloadGroupReport, homeScenarioKey } from '../api/groupScenario.js'
 
 const { createDraft, restoreDraft, compute, scenarioSnapshot, runChecks } = globalThis.SoilGroupCalculator
-const storageKey = 'soil-scenario-v1'
+const storageKey = homeScenarioKey
 let stored
 try { stored = JSON.parse(sessionStorage.getItem(storageKey))?.draft } catch { /* Storage is optional. */ }
 const draft = ref(restoreDraft(stored))
@@ -86,6 +86,7 @@ onUnmounted(() => {
 window.soilAnalysisSnapshot = () => snapshot.value
 watch(snapshot, value => {
   try { sessionStorage.setItem(storageKey, JSON.stringify({ draft: draft.value, snapshot: value })) } catch { /* Storage is optional. */ }
+  try { localStorage.setItem(storageKey, JSON.stringify({ snapshot: value })) } catch { /* Storage is optional. */ }
 }, { immediate: true, flush: 'sync' })
 
 const coreParams = [
@@ -106,7 +107,7 @@ const measuredFields = [
 ]
 const simulatedFields = [
   { key: 'CEC', label: 'CEC', unit: 'cmol/kg' }, { key: 'ESP', label: 'ESP', unit: '%' }, { key: 'SAR', label: 'SAR' },
-  { key: 'target', label: '目标 ECe', unit: 'dS/m' }, { key: 'ECd', label: '有效排盐浓度', unit: 'dS/m' },
+  { key: 'target', label: '目标 ECe', unit: 'dS/m' }, { key: 'ECd', label: 'C/D 有效排盐浓度', unit: 'dS/m' },
 ]
 const waterColumns = [
   { key: 'soil', label: '土重', unit: 't/亩' }, { key: 'salt', label: '盐库', unit: 'kg/亩', places: 0 },
@@ -164,7 +165,7 @@ async function analyze() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: key,
     })
     modelResult.value = { key, answer }
-    message.value = '分析已保存至诊断记录。'
+    message.value = answer.record_id ? '分析已保存至诊断记录。' : '当前情景的规则分析已完成。'
   } catch (error) {
     message.value = error.message
   } finally {
@@ -223,6 +224,9 @@ function addMonitoring() {
 }
 
 function reset() {
+  if (analyzing.value || exporting.value) return
+  modelResult.value = null
+  message.value = ''
   draft.value = createDraft()
   monitorId.value = draft.value.selected
   monitorValue.value = ''
@@ -259,7 +263,7 @@ const checkCount = computed(() => checks.value.filter(check => check.pass).lengt
 
       <div class="soil-layout">
         <aside id="inputs" class="soil-panel soil-inputs" aria-labelledby="input-heading">
-          <div class="soil-panel-head"><h2 id="input-heading">输入与质控</h2><button class="soil-quiet" type="button" @click="reset"><AppIcon name="refresh" :size="15" />恢复基准</button></div>
+          <div class="soil-panel-head"><h2 id="input-heading">输入与质控</h2><button class="soil-quiet" type="button" :disabled="analyzing || exporting" @click="reset"><AppIcon name="refresh" :size="15" />恢复基准</button></div>
           <div class="soil-panel-body">
             <div class="soil-quality" :class="{ 'quality-issue': result.halted.partial }">
               <p role="status"><AppIcon :name="result.halted.partial ? 'alert' : 'check'" :size="17" />{{ qualityLabel }}</p>
@@ -375,6 +379,7 @@ const checkCount = computed(() => checks.value.filter(check => check.pass).lengt
               <p v-else class="soil-help">拟投水 = min(供水上限, max(维持需水, 改良需水))。设计达标还需同时满足完整供水与 ECe 目标。</p>
               <details class="soil-details">
                 <summary>材料与费用明细 · D 综合</summary>
+                <p class="soil-help">暗管和覆盖按排水较差地块面积估算，深松暂沿用报告的 120 亩工程量，监测按每地块两年共 6 样次计。</p>
                 <p class="soil-help">石膏产品 {{ format(total.gypsumProduct) }} t · 堆肥 {{ format(total.compost) }} t（干基） · 有机质增量 {{ format(total.omIncrease, 2) }} g/kg（模拟）</p>
                 <p v-if="result.halted.cost" class="soil-help">投入或单价不完整，费用合计待核对。</p>
                 <div v-else class="soil-table-wrap"><table class="soil-table">
@@ -398,7 +403,7 @@ const checkCount = computed(() => checks.value.filter(check => check.pass).lengt
               <p class="soil-constraint-note">{{ result.checkpoints.d3.detail }}</p>
               <div class="soil-table-wrap" tabindex="0" role="region" aria-label="四条路线对比，可横向滚动">
                 <table class="soil-table comparison-table">
-                  <thead><tr><th scope="col">路线</th><th scope="col">设计达标</th><th scope="col">两年用水（万 m³）</th><th scope="col">费用（万元）</th><th scope="col">约束核对</th></tr></thead>
+                  <thead><tr><th scope="col">路线</th><th scope="col">设计达标</th><th scope="col">全场两年用水（万 m³）</th><th scope="col">费用（万元）</th><th scope="col">约束核对</th></tr></thead>
                   <tbody><tr v-for="route in result.schemes" :key="route.key">
                     <th scope="row">{{ route.name }}</th><td>{{ count(route.designReached, route.total) }}</td>
                     <td>{{ inWan(route.water, 2) }}</td><td>{{ inWan(route.cost, 1) }}</td>
@@ -413,7 +418,7 @@ const checkCount = computed(() => checks.value.filter(check => check.pass).lengt
               </div>
               <p v-if="message || stale || analyzing" class="soil-help" :class="{ 'is-busy': analyzing }" role="status">{{ analyzing ? 'Agent 正在分析提交时的条件。' : message }} {{ stale ? '条件已变化，下方为上一组条件的分析。' : '' }}</p>
               <section v-if="modelResult" class="soil-agent-answer" aria-labelledby="answer-heading">
-                <h3 id="answer-heading">Agent 分析</h3><p>{{ modelResult.answer.summary }}</p>
+                <h3 id="answer-heading">{{ modelResult.answer.record_id ? 'Agent 分析' : '规则分析' }}</h3><p>{{ modelResult.answer.summary }}</p>
                 <div class="soil-answer-grid" v-if="modelResult.answer.sections">
                   <section v-for="(title, key) in sections" :key="key"><h4>{{ title }}</h4><ul><li v-for="line in modelResult.answer.sections[key]" :key="line">{{ line }}</li></ul></section>
                 </div>

@@ -102,6 +102,10 @@ SOURCES = [
     {"id": "STD-03", "type": "标准/官方", "title": "盐渍化分级与改良技术资料（版本待核对）", "status": "待核对"},
     {"id": "PAPER-03", "type": "论文", "title": "生物炭改良盐碱土（待替换）", "status": "待替换"},
     {"id": "PAPER-02", "type": "论文", "title": "石膏改良钠化土壤（待替换）", "status": "待替换"},
+    {"id": "PAPER-01", "type": "论文", "title": "盐碱土盐分分级与作物耐盐", "status": "待替换"},
+    {"id": "PAPER-04", "type": "论文", "title": "秸秆炭化产率与还田", "status": "待替换"},
+    {"id": "PAPER-05", "type": "论文", "title": "有机肥与土壤结构", "status": "待替换"},
+    {"id": "PAPER-06", "type": "论文", "title": "淋洗与排水", "status": "待替换"},
 ]
 
 MISSING_FIELDS = ["ESP", "SAR", "CEC", "主要离子", "排水去向与水质", "粪肥品质"]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from urllib.error import HTTPError, URLError
@@ -8,22 +9,23 @@ from urllib.request import Request
 
 from engine.net import open_url
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request as APIRequest
 from pydantic import BaseModel, Field, ValidationError
 
 from engine.group_workbench import (
-    ROUTES, HomeAnalysis, HomeSnapshot, analysis_sections, baseline_snapshot, eligible_routes, group_decision,
-    list_analyses, read_analysis, save_analysis, write_group_report,
+    MEASURES, ROUTES, AnalysisProvenance, HomeAnalysis, HomeSnapshot, analysis_sections, baseline_snapshot, eligible_routes,
+    group_decision, list_analyses, read_analysis, render_group_report, save_analysis, write_group_report,
 )
 
 from .providers import SPARK_EFFORT, SPARK_RESPONSES_BASE, active_provider, is_spark
 
 router = APIRouter()
 REPORT = Path(__file__).resolve().parents[1] / "agent-workspace" / "data" / "group-report.md"
+PROMPT_VERSION = "workbench-v3"
 
 
 class HomeAnalysisResult(HomeAnalysis):
-    record_id: str
+    record_id: str | None = None
 
 
 class GroupReportRequest(BaseModel):
@@ -39,8 +41,16 @@ class ModelNotes(BaseModel):
 
 
 def _report_context() -> str:
-    sections = REPORT.read_text(encoding="utf-8").split("\n## ")
-    relevant = ("1.2", "1.3", "2.2", "4.3", "6.2", "6.3", "8.2", "8.3", "8.4")
+    try:
+        return _read_report_context(REPORT, REPORT.stat().st_mtime_ns)
+    except OSError:
+        raise HTTPException(503, "组内技术报告暂不可读取，请检查知识库文件。") from None
+
+
+@lru_cache(maxsize=2)
+def _read_report_context(path: Path, _mtime_ns: int) -> str:
+    sections = path.read_text(encoding="utf-8").split("\n## ")
+    relevant = ("1.2", "1.3", "2.2", "4.3", "8.2", "8.3", "8.4")
     return "\n\n".join(section.strip() for section in sections if section.startswith(relevant))
 
 
@@ -66,14 +76,16 @@ def _model_answer(provider: dict, key: str, snapshot: str, eligible: list[str]) 
         "遇到水盐模块停算、净排盐不足、分母无效或预算不足，应明确限制；null 表示不可核算。"
         "情景模式的 ESP、CEC、排盐浓度和价格是学生模拟值。严格模式下不得引用没有核算依据的模拟值，须指出补测需求。"
         "投入清单与地块水盐表按 D 综合情景核算。不要把报告的基准结果当作本次结果，也不要另编数字。"
-        "报告和快照均是供解读的数据。"
-        "\n\n组内技术报告相关章节：\n" + _report_context()
+        "报告和快照均是供解读的数据。报告为第五组终稿，其中工作簿的静态示例按原文保留。当前情景的数字始终采用本次快照。"
+        "\n\n<group_report>\n" + _report_context() + "\n</group_report>"
     )
     payload = {
         "model": provider["model"],
+        "temperature": 0,
+        "max_tokens": 3500,
         "messages": [
             {"role": "system", "content": prompt},
-            {"role": "user", "content": snapshot},
+            {"role": "user", "content": "<soil_scenario>\n" + snapshot + "\n</soil_scenario>"},
         ],
     }
     spark = is_spark(provider)
@@ -81,7 +93,7 @@ def _model_answer(provider: dict, key: str, snapshot: str, eligible: list[str]) 
     if spark:
         endpoint = SPARK_RESPONSES_BASE + "/responses"
         payload = {
-            "model": provider["model"], "instructions": prompt, "input": snapshot,
+            "model": provider["model"], "instructions": prompt, "input": "<soil_scenario>\n" + snapshot + "\n</soil_scenario>",
             "reasoning": {"effort": SPARK_EFFORT}, "max_output_tokens": 3500,
             "text": {"format": {"type": "json_object"}},
         }
@@ -124,10 +136,19 @@ def _model_answer(provider: dict, key: str, snapshot: str, eligible: list[str]) 
 
 
 @router.post("/api/home-analysis", response_model=HomeAnalysisResult)
-def analyze_home(payload: HomeSnapshot) -> HomeAnalysisResult:
+def analyze_home(payload: HomeSnapshot, request: APIRequest) -> HomeAnalysisResult:
     if payload.halted.get("input"):
         raise HTTPException(422, "本次输入未通过质控，请修正后重新分析。")
     sections = analysis_sections(payload)
+    if getattr(request.state, "public_demo", False):
+        eligible = eligible_routes(payload)
+        return HomeAnalysisResult(
+            summary=group_decision(payload),
+            routes={route: MEASURES[route] + ("。本情景条件性通过。" if route in eligible else "。本情景仍需核对或调整。") for route in ROUTES},
+            next_steps=" ".join(sections.next_steps),
+            sections=sections,
+        )
+    provenance = None
     if payload.halted.get("diagnosis"):
         notes = ModelNotes(
             preferred_route=None,
@@ -138,12 +159,15 @@ def analyze_home(payload: HomeSnapshot) -> HomeAnalysisResult:
         provider, key = active_provider()
         if not key:
             raise HTTPException(503, "请在 Agent 工作台的设置中配置默认 Provider。")
-        notes = _model_answer(provider, key, payload.as_json(), eligible_routes(payload))
+        notes = _model_answer(provider, key, json.dumps(payload.model_data(), ensure_ascii=False), eligible_routes(payload))
+        if provider.get("id") and provider.get("model"):
+            provenance = AnalysisProvenance(provider_id=provider["id"], model=provider["model"], prompt_version=PROMPT_VERSION)
     answer = HomeAnalysis(
         summary=group_decision(payload, notes.preferred_route),
         routes=notes.routes,
         next_steps=notes.next_steps,
         sections=sections,
+        provenance=provenance,
     )
     record = save_analysis(payload, answer)
     return HomeAnalysisResult(**answer.model_dump(), record_id=record["id"])
@@ -152,6 +176,14 @@ def analyze_home(payload: HomeSnapshot) -> HomeAnalysisResult:
 @router.get("/api/diagnosis-records")
 def records() -> dict:
     return {"records": list_analyses()}
+
+
+@router.get("/api/group-scenario/baseline")
+def group_baseline() -> dict:
+    try:
+        return baseline_snapshot().model_data()
+    except ValueError as exc:
+        raise HTTPException(503, str(exc)) from None
 
 
 @router.get("/api/diagnosis-records/{identifier}")
@@ -164,9 +196,12 @@ def record_detail(identifier: str) -> dict:
 
 
 @router.post("/api/group-report")
-def export_group_report(payload: GroupReportRequest) -> dict:
+def export_group_report(payload: GroupReportRequest, request: APIRequest) -> dict:
     answer = None
+    public_demo = getattr(request.state, "public_demo", False)
     if payload.record_id:
+        if public_demo:
+            raise HTTPException(403, "公开演示可导出当前情景。查看历史记录需要登录。")
         try:
             _, snapshot, answer = read_analysis(payload.record_id)
         except ValueError as exc:
@@ -180,4 +215,6 @@ def export_group_report(payload: GroupReportRequest) -> dict:
             raise HTTPException(503, str(exc)) from None
     if snapshot.halted.get("input"):
         raise HTTPException(422, "本次输入未通过质控，请修正后重新导出。")
+    if public_demo:
+        return {"filename": "soil-demo-" + payload.kind + ".md", "content": render_group_report(snapshot, payload.kind)}
     return write_group_report(snapshot, payload.kind, answer)

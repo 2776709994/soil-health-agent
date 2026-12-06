@@ -819,21 +819,9 @@
       return;
     }
     $('#costNote').textContent = '合计 ' + (t.costTotal/10000).toFixed(1) + ' 万元 · 预算结余 ' + (t.balance/10000).toFixed(1) + ' 万元';
-    var qty = {
-      '石膏（产品）': t.gypsumProduct.toFixed(1)+' t',
-      '秸秆收集': state.params.straw+' t',
-      '粪肥': state.params.manure+' t',
-      '原料运输': (state.params.straw*10+state.params.manure*15).toFixed(0)+' t·km',
-      '堆制': t.compost.toFixed(0)+' t',
-      '外购有机肥': state.params.purchased+' t',
-      '施用人工': (t.gypsumProduct+t.organic).toFixed(1)+' t',
-      '暗管排水': '80 亩',
-      '深松': '120 亩',
-      '耐盐品种': '200 亩',
-      '覆盖': '80 亩',
-      '监测': '30 样次',
-      '水费': (t.water/10000).toFixed(2)+' 万m³'
-    };
+    var qty = Object.fromEntries(t.costLines.map(function(line){
+      return [line.name, Number(line.quantity.toFixed(2)).toLocaleString('zh-CN')+' '+line.unit];
+    }));
     var max = 0;
     for (var k in t.cost) max = Math.max(max, t.cost[k]);
     var rows = '';

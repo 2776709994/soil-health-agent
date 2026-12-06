@@ -1,7 +1,7 @@
 <template>
   <aside class="sidebar">
     <nav class="nav" aria-label="Agent 工作台导航">
-      <div v-for="group in navGroups" :key="group.label" class="nav-group">
+      <div v-for="group in visibleNavGroups" :key="group.label" class="nav-group">
         <div class="nav-group-label">{{ group.label }}</div>
         <button
           v-for="item in group.items"
@@ -30,6 +30,7 @@
         :key="p.id"
         class="plot-item"
         :class="{ selected: p.id === selectedPlot }"
+        :aria-pressed="p.id === selectedPlot"
         @click="selectPlot(p.id)"
       >
         <span class="plot-dot" :class="'dot-' + p.status"></span>
@@ -42,7 +43,7 @@
           </span>
         </span>
       </button>
-      <a class="link-btn" href="./#h-diag">
+      <a class="link-btn" href="./#overview">
         查看全部地块 <app-icon name="arrowRight" :size="13" />
       </a>
     </div>
@@ -54,10 +55,38 @@
 </template>
 
 <script setup>
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useCaseStore } from '@/stores/useCaseStore'
+import { request } from '@/api/analysis.js'
+import { readHomeScenario } from '@/api/groupScenario.js'
 
 const store = useCaseStore()
-const { navGroups, plots, selectedPlot, activeTab } = storeToRefs(store)
-const { handleNav, selectPlot, num } = store
+const props = defineProps({ settingsAvailable: Boolean })
+const { navGroups, activeTab } = storeToRefs(store)
+const visibleNavGroups = computed(() => navGroups.value.map(group => ({
+  ...group, items: group.items.filter(item => props.settingsAvailable || item.id !== 'settings'),
+})).filter(group => group.items.length))
+const { handleNav, num } = store
+const home = ref(readHomeScenario())
+const baseline = ref(null)
+const scenario = computed(() => home.value || baseline.value)
+const selectedPlot = computed(() => store.agentPlotOverride || scenario.value?.selectedPlot)
+const plots = computed(() => (scenario.value?.plots || []).map(plot => ({
+  id: plot.id, area: plot.area, ece: plot.ECe,
+  drainageKey: plot.drain === '较差' ? 'poor' : '',
+  status: plot.qcBlocked ? 'blocked' : plot.drain === '较差' ? 'limited' : plot.ECe >= 4 ? 'watch' : 'normal',
+  statusLabel: plot.qcBlocked ? '待质控' : (plot.main || []).join('、'),
+})))
+const selectPlot = id => { store.agentPlotOverride = id }
+const refreshScenario = () => { home.value = readHomeScenario() }
+onMounted(async () => {
+  window.addEventListener('storage', refreshScenario)
+  window.addEventListener('pageshow', refreshScenario)
+  try { baseline.value = await request('/api/group-scenario/baseline') } catch { /* Sidebar is optional. */ }
+})
+onUnmounted(() => {
+  window.removeEventListener('storage', refreshScenario)
+  window.removeEventListener('pageshow', refreshScenario)
+})
 </script>

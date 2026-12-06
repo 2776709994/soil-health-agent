@@ -1,3 +1,4 @@
+import json
 import subprocess
 from types import SimpleNamespace
 
@@ -27,13 +28,46 @@ console.log(JSON.stringify(snapshot));
     assert "S01 pH" in report and "S05 预计两年后 ECe 3.50" in report
 
 
+def test_partial_record_can_be_listed_and_model_input_keeps_known_fields(tmp_path, monkeypatch):
+    monkeypatch.setattr(group, "GROUP_DB", tmp_path / "scenarios.sqlite3")
+    raw = group.baseline_snapshot().model_dump()
+    raw["halted"]["partial"] = True
+    raw["params"].pop("waterCap")
+    raw["params"]["custom_text"] = "client annotation"
+    raw["plots"][0]["main"].append("client annotation")
+    snapshot = group.HomeSnapshot.model_validate(raw)
+    group.save_analysis(snapshot, group.HomeAnalysis(summary="质控", routes={}, next_steps="补录供水上限"))
+    records = TestClient(app).get("/api/diagnosis-records").json()["records"]
+    assert records[0]["params"]["waterCap"] is None
+    assert "client annotation" not in json.dumps(snapshot.model_data())
+    assert "client annotation" not in snapshot.for_agent_tools().as_json()
+
+
+def test_baseline_routes_and_area_based_investments():
+    baseline = group.baseline_snapshot()
+    actual = {route["key"]: round(route["water"], 2) for route in baseline.schemes}
+    assert actual == {"A": 15107.29, "B": 15107.29, "C": 14507.32, "D": 14507.32}
+    assert round(baseline.totals["costTotal"], 2) == 383046.92
+    script = """
+const calculator = require('./engine/group-calculator.js');
+const snapshot = calculator.baselineSnapshot('base', draft => { draft.plots[4].area = 60; });
+console.log(JSON.stringify(snapshot));
+"""
+    result = subprocess.run(["node", "-e", script], cwd=group.BASE, capture_output=True, check=True, timeout=10)
+    changed = group.HomeSnapshot.model_validate_json(result.stdout)
+    items = {line["name"]: line for line in changed.totals["costLines"]}
+    assert (items["暗管排水"]["quantity"], items["暗管排水"]["amount"]) == (100, 120000)
+    assert items["耐盐品种"]["quantity"] == 220
+    assert "| 暗管排水 | 100.0 亩 |" in group.render_group_report(changed, "two_year_plan")
+
+
 def test_analysis_records_and_exports_use_submitted_scenario(tmp_path, monkeypatch):
     monkeypatch.setattr(group, "GROUP_DB", tmp_path / "scenarios.sqlite3")
     monkeypatch.setattr(group, "GROUP_OUTPUT_DIR", tmp_path / "outputs")
     monkeypatch.setattr(home_analysis, "active_provider", lambda: ({}, "configured"))
 
     def analyze_model(_provider, _key, content, eligible):
-        assert group.HomeSnapshot.model_validate_json(content).params["waterCap"] == 30
+        assert json.loads(content)["params"]["waterCap"] == 30
         assert not eligible
         return home_analysis.ModelNotes(
             preferred_route=None,

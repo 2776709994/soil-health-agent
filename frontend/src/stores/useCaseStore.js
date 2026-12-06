@@ -666,10 +666,12 @@ export const useCaseStore = defineStore('case', () => {
   }
 
   // ---------- Agent ----------
+  const agentPlotOverride = ref('')
   const agentScenario = () => {
     const snapshot = readHomeScenario()
-    if (snapshot) return { home_scenario: snapshot }
-    if (window.location.pathname.endsWith('/agent.html')) return {}
+    const selected_plot = agentPlotOverride.value || undefined
+    if (snapshot) return { home_scenario: snapshot, selected_plot }
+    if (window.location.pathname.endsWith('/agent.html')) return { selected_plot }
     const analysis = lastAnalysisInputs.value
     return analysis ? { analysis } : {}
   }
@@ -694,33 +696,32 @@ export const useCaseStore = defineStore('case', () => {
     }
   }
 
+  let pendingHistoryWrite = Promise.resolve()
   const saveAgentSession = async () => {
     const key = agentCurrentKey.value
     if (!key || !agentMessages.value.some(m => m.kind === 'user')) return
     const firstUser = agentMessages.value.find(m => m.kind === 'user')
     const title = (firstUser?.text || '新任务').replace(/\s+/g, ' ').slice(0, 36)
-    const messages = agentMessages.value.map(m => {
+    const messages = agentMessages.value.slice(-300).map(m => {
       if (m.kind === 'thinking') return { ...m, text: String(m.text || '').slice(0, 12000) }
       if (m.kind === 'tool') return { ...m, result: String(m.result || '').slice(0, 4000) }
       return m
     })
-    try {
-      await fetch(`${API_BASE}/api/agent/sessions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: key,
-          title,
-          sessionId: agentSessionId.value || null,
-          messages,
-          final: agentFinal.value,
-          status: agentStatus.value,
-        }),
-      })
-      await loadAgentSessions()
-    } catch (e) {
-      // history save is best effort
-    }
+    const body = JSON.stringify({
+      id: key, title, sessionId: agentSessionId.value || null,
+      messages, final: agentFinal.value, status: agentStatus.value,
+    })
+    pendingHistoryWrite = pendingHistoryWrite.then(async () => {
+      try {
+        await request('/api/agent/sessions', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+        })
+        await loadAgentSessions()
+      } catch (error) {
+        if (agentCurrentKey.value === key) agentError.value ||= '会话未保存：' + error.message
+      }
+    })
+    await pendingHistoryWrite
   }
 
   const selectAgentSession = async (key, { reportError = false } = {}) => {
@@ -745,12 +746,17 @@ export const useCaseStore = defineStore('case', () => {
   }
 
   const deleteAgentSession = async (key) => {
+    if (agentRunning.value && agentCurrentKey.value === key) return
+    if (!window.confirm('确定删除这条会话记录？')) return
     try {
-      await fetch(`${API_BASE}/api/agent/sessions/${encodeURIComponent(key)}`, { method: 'DELETE' })
+      await pendingHistoryWrite
+      await request('/api/agent/sessions/' + encodeURIComponent(key), { method: 'DELETE' })
     } catch (e) {
-      // ignore
+      agentError.value = e.message
+      return
     }
     if (agentCurrentKey.value === key) {
+      agentCurrentKey.value = ''
       newAgentTask()
     }
     await loadAgentSessions()
@@ -831,7 +837,13 @@ export const useCaseStore = defineStore('case', () => {
       }
       agentFinal.value = finalText
       agentSessionId.value = event.sessionId || agentSessionId.value
-      if (!finalText && agentError.value) return
+      if (!finalText) {
+        agentError.value ||= 'Agent 未返回最终答案。'
+        agentStatus.value = '失败'
+        agentRunning.value = false
+        saveAgentSession()
+        return
+      }
       agentStatus.value = '完成'
       agentRunning.value = false
       refreshArtifacts()
@@ -848,6 +860,11 @@ export const useCaseStore = defineStore('case', () => {
     if (event.type === 'agent_error') {
       agentError.value = event.message || 'Agent 执行失败'
       agentStatus.value = '失败'
+      agentRunning.value = false
+      saveAgentSession()
+    }
+    if (event.type === 'cancelled') {
+      agentStatus.value = '已停止'
       agentRunning.value = false
       saveAgentSession()
     }
@@ -881,30 +898,40 @@ export const useCaseStore = defineStore('case', () => {
         const data = await res.json().catch(() => ({}))
         throw new Error(data.detail || `HTTP ${res.status}`)
       }
-      await readAgentEvents(res, handleAgentEvent)
+      await readAgentEvents(res, event => {
+        if (agentTaskId.value === taskId) handleAgentEvent(event)
+      })
+      if (agentTaskId.value !== taskId) return
       if (agentRunning.value) {
         agentRunning.value = false
         if (!agentFinal.value && !agentError.value) {
           agentError.value = 'Agent 未返回最终答案。'
           agentStatus.value = '失败'
+          saveAgentSession()
         }
       }
     } catch (err) {
+      if (agentTaskId.value !== taskId) return
       agentError.value = `Agent 服务不可用：${err.message}`
       agentStatus.value = '失败'
       agentRunning.value = false
+      saveAgentSession()
     }
   }
 
   const cancelAgent = async () => {
-    if (!agentTaskId.value) return
+    const taskId = agentTaskId.value
+    if (!taskId) return
     try {
-      await fetch(`${API_BASE}/api/agent/${agentTaskId.value}/cancel`, { method: 'POST' })
+      const result = await request('/api/agent/' + encodeURIComponent(taskId) + '/cancel', { method: 'POST' })
+      if (!result.ok || agentTaskId.value !== taskId) return
     } catch (e) {
-      // ignore
+      if (agentTaskId.value === taskId) agentError.value = e.message
+      return
     }
     agentRunning.value = false
     agentStatus.value = '已停止'
+    saveAgentSession()
   }
 
   const openArtifact = async (path) => {
@@ -995,6 +1022,7 @@ export const useCaseStore = defineStore('case', () => {
   }
 
   return {
+    agentPlotOverride,
     meta: ref(REFERENCE.meta),
     subtitle,
     plots,

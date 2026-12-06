@@ -15,6 +15,9 @@ marked.setOptions({ gfm: true, breaks: true })
 
 const html = computed(() => {
   const raw = marked.parse(props.text || '')
-  return DOMPurify.sanitize(raw, { USE_PROFILES: { html: true } })
+  return DOMPurify.sanitize(raw, {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ['form', 'input', 'button', 'select', 'textarea', 'img'],
+  })
 })
 </script>

@@ -10,7 +10,7 @@ from engine.case_data import (
 from engine.workbench import analyze_case, default_inputs
 
 
-router = APIRouter(prefix="/api/analysis", tags=["analysis"])
+router = APIRouter(prefix="/api/analysis", tags=["旧版三路线兼容"], deprecated=True)
 
 
 class AnalysisRequest(BaseModel):

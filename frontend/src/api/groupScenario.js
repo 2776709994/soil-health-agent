@@ -1,10 +1,12 @@
 import { request } from './analysis.js'
 
+export const homeScenarioKey = 'soil-scenario-v1'
+
 export function readHomeScenario() {
   const current = window.soilAnalysisSnapshot?.()
   if (current) return current
   try {
-    const saved = JSON.parse(sessionStorage.getItem('soil-scenario-v1'))
+    const saved = JSON.parse(sessionStorage.getItem(homeScenarioKey) || localStorage.getItem(homeScenarioKey))
     return saved?.snapshot?.params && Array.isArray(saved.snapshot.schemes) ? saved.snapshot : null
   } catch {
     return null
@@ -13,7 +15,7 @@ export function readHomeScenario() {
 
 export function scenarioLabel(snapshot) {
   const { ECw, waterCap, budget } = snapshot.params
-  return 'ECw ' + ECw + ' dS/m · 水量上限 ' + waterCap + ' m³/(亩·年) · 预算 ' + budget + ' 万元'
+  return 'ECw ' + (ECw ?? '待填') + ' dS/m · 水量上限 ' + (waterCap ?? '待填') + ' m³/(亩·年) · 预算 ' + (budget ?? '待填') + ' 万元'
 }
 
 export function listDiagnosisRecords() {

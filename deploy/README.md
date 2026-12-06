@@ -1,104 +1,61 @@
-# 本机局域网部署（Windows + Nginx）
+# 本机验收启动
 
-面向组内验收的临时部署方式：前端静态文件由 Nginx 托管，后端与领域引擎跑在本机回环地址，通过 Nginx 反向代理对外提供。
-
-## 本机验收启动
-
-仓库根目录准备依赖后，可在本机启动网页、API 和 MCP。已有构建时可直接运行 `python -B -m deploy.demo`，默认读取 `frontend/dist`。
+在项目根目录准备依赖并启动 Vue 工作台、API 和 MCP。直接打开诊断工作台预览，也可进入 Agent 工作台使用同一份四路线情景。
 
 ```powershell
-python -m pip install -r server/requirements.txt -r engine/requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
-Set-Location frontend
-npm install
-$soilDemoDist = Join-Path ([IO.Path]::GetTempPath()) ("soil-demo-" + [guid]::NewGuid().ToString("N"))
-npm run build -- --outDir $soilDemoDist --emptyOutDir=false
-Set-Location ..
-python -B -m deploy.demo --dist $soilDemoDist
-```
-
-打开 `http://127.0.0.1:8080/` 进入 Vue 诊断工作台。需要离线核算时，可在项目目录中双击 `soil-agent.html`。Agent 对话入口为 `http://127.0.0.1:8080/agent.html`。默认模型为讯飞星火（`spark-x2.6`）。通过 Agent 工作台的「设置」可填写本机 API Key、新增 OpenAI 兼容 Provider 或更换默认项。需要 Agent 对话时请确认 DSH 运行时已安装。页面水盐表支持独立计算，「重新分析」用默认 Provider 生成本次方案说明。
-
-百度搜索使用千帆 API Key，可在本机「Agent 工作台 → 设置 → 百度搜索」保存，也可在启动前设置环境变量 BAIDU_API_KEY。Agent 需要外部资料时调用 baidu_search，返回来源链接和摘要。
-
-按 `Ctrl+C` 停止本次启动的网页、API 和 MCP。脚本只监听回环地址，发现端口已占用时会退出。局域网部署见下文。
-
-## 结构
-
-```text
-浏览器 ──> nginx :8080 ──┬─> /            dist 静态文件（frontend/dist）
-                          └─> /api/       ──> uvicorn :8000 (server/main.py)
-                                                  └─> dsh Agent（默认 Provider）
-                                             ──> engine :8100 (MCP 工具，由 API 调用)
-```
-
-- 仅 8080 对外监听（`0.0.0.0`），8000 / 8100 只绑定 `127.0.0.1`。
-- 运行时目录：`D:\develop\soil-web`（dist 副本、日志、pid）。
-
-## 前置条件
-
-| 项目 | 要求 |
-| --- | --- |
-| Python | 3.11+，已安装 `requirements.txt` 依赖 |
-| Node.js | 20+，仅构建前端时需要 |
-| Nginx | `D:\develop\nginx-1.28.3\nginx.exe`（路径见 `deploy/start-local.ps1` 顶部变量） |
-| dsh 运行时 | `D:\develop\dsh-runtime\node_modules\@deepseek-ai\dsh\lib\bin.js` |
-| 模型密钥 | 在本机的 Agent 工作台「设置」中填写，或通过环境变量 `SPARK_API_KEY` 提供默认星火密钥 |
-
-## 启动
-
-```powershell
-# 构建前端（首次或前端改动后）
-cd frontend
-npm install
-npm run build
-
-# 启动后可通过本机页面配置模型
-cd ..
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r server/requirements.txt -r engine/requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+npm --prefix frontend ci
+npm --prefix deploy/dsh-runtime ci --ignore-scripts
+npm --prefix frontend run build -- --emptyOutDir=false
 powershell -ExecutionPolicy Bypass -File deploy\start-local.ps1
 ```
 
-脚本会依次：停掉占用 8000/8100 的旧进程与旧 Nginx → 复制 `frontend/dist` 到运行时目录 → 启动 MCP 引擎（8100）→ 启动 API（8000）→ 等待健康检查 → 启动 Nginx（8080）→ 打印本机与局域网地址。
+- 诊断工作台为 http://127.0.0.1:8080/，Agent 工作台为 http://127.0.0.1:8080/agent.html。
+- 使用 `--port 8180 --mcp-port 8182` 可更换网页与 MCP 端口。发现端口占用时，启动会退出并提示端口号。
+- 在启动终端按 Ctrl+C 停止本次网页和 MCP。Windows 也可用 `deploy/start-local.ps1` 启动。
+- 软件只监听回环地址，无需更改防火墙。模型、资料、会话及导出接口从同一台电脑访问。
 
-## 停止
+## 内网演示
 
-```powershell
-powershell -ExecutionPolicy Bypass -File deploy\stop-local.ps1
-```
-
-## 局域网放行
-
-Windows 防火墙默认拒绝入站连接。首次部署需以管理员身份执行一次：
+前端已构建时，在项目根目录运行：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File deploy\open-firewall.ps1
+powershell -ExecutionPolicy Bypass -File deploy\start-local.ps1 -Lan
 ```
 
-放行 TCP 8080 后，组员在同一局域网访问 `http://<本机内网IP>:8080/`。
+终端会显示内网地址。其他设备能连到这台电脑时，直接在浏览器打开，无需登录。校园 Wi-Fi 的设备隔离可能阻断直连，这种情况下用下面的公网域名。
 
-## 验证
+- 如果电脑有多个网卡，可用 `-LanAddress` 指定本机内网 IPv4 地址。网页默认 `8080`，可用 `-Port` 修改。MCP 默认 `8100`，用 `-McpPort` 修改，并始终只监听本机。
+- 内网模式下使用本机配置的模型与搜索服务。修改 Provider 或搜索密钥时用本机模式。
+- Windows 防火墙需要允许网页端口入站，已有适用规则时可直接使用。不要为 MCP 端口开入站规则。
+
+## Cloudflare Tunnel 演示
+
+将公开域名指向本机 `http://localhost:8080`。前端已构建时，先在项目根目录启动对应的源站，再运行配置好的 Cloudflare 连接器：
 
 ```powershell
-curl http://127.0.0.1:8080/                # 200，返回前端页面
-curl http://127.0.0.1:8080/api/health      # {"ok":true,...}
+powershell -ExecutionPolicy Bypass -File deploy\start-local.ps1 -TunnelHostname soil.thesamael.dpdns.org -McpPort 8192
 ```
 
-## 日志与排查
+访客打开域名即可使用诊断和 Agent 工作台，无需登录、无需指定来源网络。公网访客的会话和报告按浏览器分开保存。本机工作台用于管理模型和搜索设置。
 
-| 文件 | 内容 |
-| --- | --- |
-| `D:\develop\soil-web\api.err.log` | FastAPI 启动与异常 |
-| `D:\develop\soil-web\mcp.err.log` | 领域引擎异常 |
-| `D:\develop\soil-web\nginx.logs\error.log` | Nginx 错误 |
-| `D:\develop\soil-web\nginx.out.log` | Nginx 启动输出 |
+内网和公网可以共用同一套工作台。需要两个入口时，运行下面这一条工作台命令，然后照常启动 Cloudflare 连接器：
 
-常见问题：
+```powershell
+pwsh -ExecutionPolicy Bypass -File .\deploy\start-local.ps1 -Lan -TunnelHostname soil.thesamael.dpdns.org
+```
 
-- 启动脚本停在“API 未启动”：看 `api.err.log`，检查运行依赖和端口状态。
-- 页面能打开但局域网其他机器打不开：先确认防火墙已放行 8080；再看 `netstat -ano | findstr :8080` 是否监听在 `0.0.0.0`。
-- Agent 一直“执行中”无输出：看 `api.err.log` 中 dsh 子进程的退出信息；单次任务上限 240 秒。
+两个网址共用网页端口 `8080` 和本机工具端口 `8100`。终端会显示两个网址。机器休眠、源站停止或连接器断开后，公网地址会停止服务。
 
-## 说明
+## 入口和数据口径
 
-- 该方式用于课程验收演示，不是生产部署；Docker 版本待整体功能稳定后再补。
-- 前端 `frontend/dist` 未纳入版本库，克隆后需自行 `npm run build`。
-- 会话记录保存在 `server/data/agent_sessions.json`，产出文件保存在 `agent-workspace/outputs/`，两者均不纳入版本库。
+Vue 诊断首页用 `engine/group-calculator.js` 即时核算。`/api/home-analysis` 根据当前四路线情景生成说明，分析记录和 Agent 的工具调用使用相同情景。双击项目目录中的 `soil-agent.html` 可离线核算，也使用同一计算器。
+
+`/api/analysis` 与 `web/` 为旧三路线兼容入口。旧存档可以查阅。提供当前四路线情景时，Agent 的核算与导出以当前情景为准。
+
+## 模型和搜索
+
+默认模型为讯飞星火（`spark-x2.6`）。可在本机「Agent 工作台 → 设置」配置 API Key、新增 OpenAI 兼容 Provider 或切换默认项。Agent 对话优先使用项目内 `deploy/dsh-runtime` 安装的锁定版本，也可用 `DSH_BIN` 指定。百度搜索密钥可在设置页保存，也可通过启动环境变量 `BAIDU_API_KEY` 提供。
+
+运行数据位于 `server/data/`，报告产物位于 `agent-workspace/outputs/`。

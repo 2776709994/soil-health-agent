@@ -1,0 +1,13 @@
+{
+  "name": "soil-agent-dsh-runtime",
+  "private": true,
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.2.2-rc.3"
+  },
+  "overrides": {
+    "@modelcontextprotocol/client": "2.3.0",
+    "cross-spawn": "7.1.1",
+    "fflate": "0.8.3",
+    "undici": "8.12.2"
+  }
+}

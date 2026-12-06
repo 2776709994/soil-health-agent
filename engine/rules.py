@@ -262,7 +262,12 @@ def evaluate_plot(
         ))
 
     # R04 碱度
-    if _num(ph) and ph > 8.5:
+    if not _num(ph):
+        rules.append(RuleResult(
+            "R04", "碱度", "not_evaluable", "info",
+            "pH 缺失或无效，暂不能判断碱性。", ["STD-03"], {}, ["pH"],
+        ))
+    elif ph > 8.5:
         rules.append(RuleResult(
             "R04", "碱度", "triggered", "medium",
             f"pH={ph}（土:水=1:2.5）> 8.5，碱性强；pH 不能单独判定钠化。",
@@ -279,7 +284,8 @@ def evaluate_plot(
         rules.append(RuleResult(
             "R05", "钠化判定", "not_evaluable", "high",
             "ESP/SAR/CEC 缺失，钠化程度暂不可判定；只能建议补测。",
-            ["STD-03"], {"esp": esp, "sar": sar, "cec": cec}, ["ESP", "SAR", "CEC"],
+            ["STD-03"], {"esp": esp, "sar": sar, "cec": cec},
+            [name for name, value in (("ESP", esp), ("SAR", sar), ("CEC", cec)) if value is None],
         ))
     elif not (_num(esp) and 0 <= esp <= 100 and _num(sar) and sar >= 0 and _num(cec) and cec > 0):
         rules.append(RuleResult(
@@ -303,13 +309,19 @@ def evaluate_plot(
     # R06 有机质
     cls = om_class(om)
     rules.append(RuleResult(
-        "R06", "有机质", "triggered" if cls in ("极低", "很低", "低") else "not_triggered",
+        "R06", "有机质", "not_evaluable" if not _num(om) else "triggered" if cls in ("极低", "很低", "低") else "not_triggered",
         "medium" if cls in ("极低", "很低") else "info",
-        f"有机质 {om} g/kg，等级：{cls}。", ["STD-03"], {"om_g_kg": om}, [],
+        f"有机质 {om} g/kg，等级：{cls}。" if _num(om) else "有机质缺失或无效，暂不能分级。",
+        ["STD-03"], {"om_g_kg": om}, [] if _num(om) else ["有机质"],
     ))
 
     # R07 容重/结构
-    if _num(bd) and bd > 1.5:
+    if not _num(bd):
+        rules.append(RuleResult(
+            "R07", "结构/容重", "not_evaluable", "info",
+            "容重缺失或无效，暂不能判断压实程度。", ["PAPER-05"], {}, ["容重"],
+        ))
+    elif bd > 1.5:
         rules.append(RuleResult(
             "R07", "结构/容重", "triggered", "high",
             f"容重 {bd} g/cm³ > 1.5，明显压实，根系和入渗受限。",
@@ -371,9 +383,9 @@ def evaluate_plot(
     rules.append(RuleResult(
         "R10", "灌溉水水质", "not_evaluable" if not ions_provided else "not_triggered",
         "medium" if not ions_provided else "info",
-        "ECw=0.8 dS/m；SAR、Cl⁻ 等主要离子缺失，暂不能评价钠害/氯害。" if not ions_provided
-        else "ECw=0.8 dS/m，主要离子已提供，可进一步评价。",
-        ["STD-01"], {"ecw": ECW_DS_M}, [] if ions_provided else ["主要离子"],
+        (f"ECw={ecw} dS/m。" if _num(ecw) else "ECw 待确认。")
+        + ("SAR、Cl⁻ 等主要离子缺失，暂不能评价钠害/氯害。" if not ions_provided else "主要离子已提供，可进一步评价。"),
+        ["STD-01"], {"ecw": ecw}, [] if ions_provided else ["主要离子"],
     ))
 
     # R11 材料品质
@@ -458,7 +470,7 @@ def diagnose_plot(
         "rule_results": rule_dicts,
         "triggered_rule_ids": [r.rule_id for r in triggered],
         "not_evaluable_rule_ids": [r.rule_id for r in not_evaluable],
-        "missing": missing or ["ESP", "SAR", "CEC"],
+        "missing": missing,
         "status": status,
         "judgement": "不可判定" if not ec_ok else ("条件性" if (drainage_key == "poor" or missing) else "可判定"),
     }
@@ -546,6 +558,11 @@ def qc(
     def has(*issues: str) -> bool:
         return any(e["issue"] in issues for e in errors)
 
+    sodicity_ready = bool(records) and all(
+        all(_num(plot.get(key)) for key in ("esp", "sar", "cec")) for plot in records
+    ) and not any(e["field"] in ("esp", "sar", "cec") for e in errors)
+    destination_ready = bool(records) and all(plot.get("drainage_destination") for plot in records)
+
     checks = [
         {"item": "单位与量纲", "result": "需检查" if has("unit_mismatch") else "通过",
          "detail": "pH 1:2.5；ECe dS/m；有机质 g/kg；容重 g/cm³；出苗率 %；面积 亩"},
@@ -560,8 +577,10 @@ def qc(
          "detail": "排水分级仅 较好/一般/较差（或 good/fair/poor），已统一为单一口径"},
         {"item": "EC 测定方法", "result": "通过" if ec_method == EC_METHOD else "不可评价",
          "detail": ec_method or "未提供"},
-        {"item": "钠化判定", "result": "不可判定", "detail": "缺 ESP/SAR/CEC，不能仅凭 pH/ECe 判定"},
-        {"item": "排水条件", "result": "部分缺失", "detail": "排水分级已规范；去向与水质未提供"},
+        {"item": "钠化判定", "result": "可评估" if sodicity_ready else "待补测",
+         "detail": "ESP、SAR、CEC 数值齐全" if sodicity_ready else "部分地块缺少有效的 ESP、SAR 或 CEC"},
+        {"item": "排水条件", "result": "已登记去向" if destination_ready else "去向待确认",
+         "detail": "结合排水分级与承泄水质复核"},
         {"item": "材料品质", "result": "未提供", "detail": "粪肥含水率、盐分、重金属、腐熟度"},
         {"item": "出苗率", "result": "仅现状", "detail": "只能描述现状，不能作为措施效果"},
     ]
@@ -608,6 +627,6 @@ def diagnose_all(
         "cap_m3_per_mu_year": cap,
         "plots": result,
         "missing_fields": MISSING_FIELDS,
-        "sodicity_note": "5 个地块均缺 ESP/SAR/CEC，钠化程度暂不可判定；pH 只说明碱性强，不能判钠化。",
+        "sodicity_note": f"{sum('R05' in row['not_evaluable_rule_ids'] for row in result)}/{len(result)} 个地块缺少有效的钠化判据。pH 仅用于提示碱性。",
         "data_note": "教师给定教学数据；标准/单价/产率需按正式文本和本地询价核对。",
     }

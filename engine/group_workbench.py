@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import time
@@ -15,8 +16,9 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 BASE = Path(__file__).resolve().parents[1]
-GROUP_DB = BASE / "server" / "data" / "group-scenarios.sqlite3"
-GROUP_OUTPUT_DIR = BASE / "agent-workspace" / "outputs"
+PUBLIC_DATA = os.environ.get("SOIL_PUBLIC_DATA_DIR")
+GROUP_DB = (Path(PUBLIC_DATA) if PUBLIC_DATA else BASE / "server" / "data") / "group-scenarios.sqlite3"
+GROUP_OUTPUT_DIR = (Path(PUBLIC_DATA) / "workspace" if PUBLIC_DATA else BASE / "agent-workspace") / "outputs"
 ROUTES = {"A": "A 化学主导", "B": "B 有机主导", "C": "C 排水主导", "D": "D 综合"}
 MEASURES = {
     "A": "石膏调理和淋洗。先确认钠化诊断、石膏质量及现有排水能否承接淋出盐分。",
@@ -28,6 +30,43 @@ SCENARIO_HEADER = "X-Soil-Scenario"
 LEGACY_WORKFLOW_STAGES = ("read", "qc", "diagnosis", "rules", "calculation", "routes", "output")
 WORKFLOW_STAGES = ("read", "qc", "diagnosis", "candidates", "calculation", "routes", "output", "monitoring")
 CHECKPOINT_NAMES = {"d1": "质控", "d2": "钠化资料", "d3": "水量、预算和物料"}
+PARAM_NUMBERS = "ECw ET waterCap budget gypsumPrice organicPrice straw manure purchased gypsumPure transportRate laborRate compostYield".split()
+PLOT_NUMBERS = "area pH ECe target OM BD germ esp cec ECd sar yr lr wm wr w net waterNeeded ece2 gypsumProduct organic".split()
+SCHEME_NUMBERS = "reached total water cost waterSatisfied designReached organicShortfall".split()
+TOTAL_NUMBERS = "water reached waterSatisfied designReached costTotal balance gypsumProduct organic compost compostWet biocharDry organicShortfall omIncrease reserve".split()
+PLOT_FLAGS = ("qcBlocked", "waterMeetsNeed", "reached", "designReached")
+HALT_FLAGS = "strict input partial diagnosis salinity water gypsum organic cost costs gypsumInput gypsumPrice organicPrice budget".split()
+COST_UNITS = {
+    "石膏（产品）": "t", "秸秆收集": "t", "粪肥": "t", "原料运输": "t·km",
+    "堆制": "t（干基）", "外购有机肥": "t", "施用人工": "t", "暗管排水": "亩",
+    "深松": "亩", "耐盐品种": "亩", "覆盖": "亩", "监测": "样次", "水费": "m³",
+}
+
+
+def _project_numbers(section: dict, keys) -> dict:
+    if not isinstance(section, dict):
+        raise ValueError("情景的核算表须为对象。")
+    projected = {}
+    for key in keys:
+        if key not in section:
+            continue
+        value = section[key]
+        if value is not None and (type(value) not in (int, float) or not -1e50 < value < 1e50):
+            raise ValueError(f"情景字段 {key} 须为有限数值。")
+        projected[key] = value
+    return projected
+
+
+def _project_flags(section: dict, keys) -> dict:
+    projected = {}
+    for key in keys:
+        if key not in section:
+            continue
+        value = section[key]
+        if value is not None and type(value) is not bool:
+            raise ValueError(f"情景字段 {key} 须为布尔值。")
+        projected[key] = value
+    return projected
 
 
 class WorkflowStep(BaseModel):
@@ -76,8 +115,81 @@ class HomeSnapshot(BaseModel):
             raise ValueError("运行流程步骤不完整或顺序有误。")
         if self.checkpoints is not None and set(self.checkpoints) != set(CHECKPOINT_NAMES):
             raise ValueError("运行流程判定点不完整。")
+        self.model_data()
         self.as_json()
         return self
+
+    def model_data(self) -> dict:
+        """Keep the model input to known fields and values. Display text stays in the archive."""
+        params = _project_numbers(self.params, PARAM_NUMBERS)
+        if self.params.get("ecMethod") in ("saturated", "unknown"):
+            params["ecMethod"] = self.params["ecMethod"]
+        plots = []
+        for plot in self.plots:
+            identifier = plot.get("id")
+            if not isinstance(identifier, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,16}", identifier) is None:
+                raise ValueError("地块编号仅支持 1–16 个字母、数字、下划线和短横线。")
+            row = {"id": identifier, **_project_numbers(plot, PLOT_NUMBERS), **_project_flags(plot, PLOT_FLAGS)}
+            grades = plot.get("evidenceGrades")
+            if isinstance(grades, dict):
+                row["evidenceGrades"] = {key: grades[key] for key in ("salinity", "sodicity", "structure", "fertility", "drainage")
+                                         if grades.get(key) in ("A", "B", "C", "D")}
+            if plot.get("drain") in ("较好", "一般", "较差"):
+                row["drain"] = plot["drain"]
+            for field, allowed in (
+                ("main", {"待质控", "维持现状", "排水", "轻度盐分", "盐分", "碱化风险", "碱化", "结构", "肥力维持", "肥力"}),
+                ("sub", {"排水", "轻度盐分", "盐分", "碱化风险", "碱化", "结构", "肥力维持", "肥力"}),
+                ("missing", {"ESP", "SAR", "CEC", "主要离子", "地下水埋深", "排水去向与水质", "材料品质"}),
+            ):
+                values = plot.get(field)
+                if isinstance(values, list):
+                    row[field] = [value for value in values if isinstance(value, str) and value in allowed]
+            interval = plot.get("gypsumRange")
+            if isinstance(interval, list) and len(interval) == 2:
+                bounds = _project_numbers(dict(enumerate(interval)), range(2))
+                row["gypsumRange"] = list(bounds.values())
+            plots.append(row)
+        data = {
+            "mode": self.mode,
+            "params": params,
+            "plots": plots,
+            "schemes": [{"key": row["key"], **_project_numbers(row, SCHEME_NUMBERS)} for row in self.schemes],
+            "totals": _project_numbers(self.totals, TOTAL_NUMBERS),
+            "halted": _project_flags(self.halted, HALT_FLAGS),
+        }
+        data["totals"]["cost"] = _project_numbers(self.totals.get("cost") or {}, COST_UNITS)
+        data["ruleLog"] = [key for key in self.ruleLog or [] if re.fullmatch(r"R(?:0[1-9]|1[0-4])", key)]
+        if self.selectedPlot in {plot["id"] for plot in plots}:
+            data["selectedPlot"] = self.selectedPlot
+        if self.monitoring and self.monitoring.plotId in {plot["id"] for plot in plots}:
+            data["monitoring"] = self.monitoring.model_dump()
+        if self.workflow:
+            data["workflow"] = [step.model_dump() for step in self.workflow]
+        if self.checkpoints:
+            data["checkpoints"] = {key: {"status": point.status} for key, point in self.checkpoints.items()}
+        return data
+
+    def for_agent_tools(self) -> HomeSnapshot:
+        data = self.model_data()
+        candidates = [{"key": item["key"], "reason": MEASURES[item["key"]]} for item in self.candidates or []
+                      if isinstance(item.get("key"), str) and item["key"] in MEASURES]
+        fields = set(PARAM_NUMBERS + PLOT_NUMBERS) | {"ecMethod", "CEC", "ESP", "SAR", "drain"}
+        plot_ids = {plot["id"] for plot in data["plots"]}
+        qc = []
+        for item in self.qc:
+            field, plot_id = item.get("field"), item.get("plotId")
+            if not isinstance(field, str) or field not in fields or item.get("level") not in ("bad", "info"):
+                continue
+            prefix = f"{plot_id} " if isinstance(plot_id, str) and plot_id in plot_ids else ""
+            qc.append({"level": item["level"], "field": field, "text": f"{prefix}{field} 待核对。"})
+        return self.model_copy(update={
+            "params": data["params"], "plots": data["plots"], "schemes": data["schemes"],
+            "totals": data["totals"], "halted": data["halted"],
+            "selectedPlot": data.get("selectedPlot"),
+            "qc": qc, "candidates": candidates, "ruleLog": data["ruleLog"],
+            "checkpoints": {key: point.model_copy(update={"detail": ""}) for key, point in (self.checkpoints or {}).items()} or None,
+            "monitoring": self.monitoring if "monitoring" in data else None,
+        })
 
     def as_json(self) -> str:
         content = json.dumps(
@@ -95,11 +207,18 @@ class AnalysisSections(BaseModel):
     next_steps: list[str]
 
 
+class AnalysisProvenance(BaseModel):
+    provider_id: str
+    model: str
+    prompt_version: str
+
+
 class HomeAnalysis(BaseModel):
     summary: str = Field(min_length=1, max_length=600)
     routes: dict[str, str]
     next_steps: str = Field(min_length=1, max_length=480)
     sections: AnalysisSections | None = None
+    provenance: AnalysisProvenance | None = None
 
 
 @lru_cache(maxsize=2)
@@ -125,6 +244,7 @@ def _connect():
     connection = sqlite3.connect(GROUP_DB, timeout=10)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = 10000")
     connection.executescript("""
         CREATE TABLE IF NOT EXISTS scenarios (
             id TEXT PRIMARY KEY, snapshot TEXT NOT NULL
@@ -133,6 +253,7 @@ def _connect():
             id TEXT PRIMARY KEY, scenario_id TEXT NOT NULL REFERENCES scenarios(id),
             created_at INTEGER NOT NULL, answer TEXT NOT NULL
         );
+        CREATE INDEX IF NOT EXISTS home_analyses_created ON home_analyses (created_at DESC);
     """)
     return connection
 
@@ -176,7 +297,7 @@ def list_analyses() -> list[dict]:
         """).fetchall()
     return [
         {"id": row["id"], "created_at": row["created_at"], "mode": snapshot["mode"],
-         "params": {key: snapshot["params"][key] for key in ("ECw", "waterCap", "budget")}}
+         "params": {key: snapshot["params"].get(key) for key in ("ECw", "waterCap", "budget")}}
         for row in rows
         for snapshot in [json.loads(row["snapshot"])]
     ]
@@ -270,7 +391,7 @@ def group_comparison(snapshot: HomeSnapshot) -> dict:
             "design_target_result": "设计达标未判定" if design_reached is None else f"设计达标 {design_reached}/{total} 个地块",
         })
     return {
-        "scope": "第五组首页 A/B/C/D。设计目标要求盐库模型 ECe 到线且供水满足完整需水。",
+        "scope": "第五组首页 A/B/C/D 全场两年口径。设计目标要求盐库模型 ECe 到线且供水满足完整需水。",
         "mode": snapshot.mode,
         "params": snapshot.params,
         "selectedPlot": snapshot.selectedPlot,
@@ -365,7 +486,15 @@ def _investment_table(snapshot: HomeSnapshot) -> list[str]:
         amount = cost.get(ledger) if type(value) in (int, float) else None
         lines.append(f"| {item} | {number} | {remark} | {_number(amount, 2)} |")
     shown = {ledger for *_, ledger in rows}
-    lines.extend(f"| {_cell(item)} | — | — | {_number(value, 2)} |" for item, value in cost.items() if item not in shown)
+    quantities = snapshot.totals.get("costLines", [])
+    by_name = {line.get("name"): line.get("quantity") for line in quantities
+               if isinstance(line, dict) and isinstance(line.get("name"), str)} if isinstance(quantities, list) else {}
+    for item, value in cost.items():
+        if item in shown:
+            continue
+        quantity = by_name.get(item)
+        formatted = f"{_number(quantity)} {COST_UNITS[item]}" if type(quantity) in (int, float) and item in COST_UNITS else "—"
+        lines.append(f"| {_cell(item)} | {formatted} | — | {_number(value, 2)} |")
     lines.extend([
         f"| 预备费 | — | — | {_number(totals.get('reserve') if known_cost else None, 2)} |",
         f"| 两年合计 | — | {'对照两年预算。' if known_cost else '待补齐完整投入和费用。'} | {_number(totals.get('costTotal') if known_cost else None, 2)} |",
@@ -558,6 +687,7 @@ def render_group_report(snapshot: HomeSnapshot, kind: str, answer: HomeAnalysis 
     lines = [
         f"# 第五组盐碱地{title}", "",
         "教学情景模拟，适用范围为本案例 0–20 cm 耕层。报告使用诊断首页同一份计算结果。",
+        f"计算口径：第五组四路线快照。快照 SHA-256：`{hashlib.sha256(snapshot.as_json().encode()).hexdigest()}`。",
         "", "## 依据", "", irrigation,
         f"- 额外淋洗水上限 {_number(p.get('waterCap'), 2).rstrip('0').rstrip('.')} m³/(亩·年)，两年预算 {_number(p.get('budget'), 2).rstrip('0').rstrip('.')} 万元。",
         *(f"- {line}" for line in sections.basis[1:]),
@@ -604,15 +734,18 @@ def render_group_report(snapshot: HomeSnapshot, kind: str, answer: HomeAnalysis 
     return "\n".join(lines) + "\n"
 
 
-def write_group_report(snapshot: HomeSnapshot, kind: str = "two_year_plan", answer: HomeAnalysis | None = None) -> dict:
+def write_group_report(
+    snapshot: HomeSnapshot, kind: str = "two_year_plan", answer: HomeAnalysis | None = None, *, output_dir: Path | None = None,
+) -> dict:
     content = render_group_report(snapshot, kind, answer)
-    GROUP_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    target = output_dir if output_dir is not None else GROUP_OUTPUT_DIR
+    target.mkdir(parents=True, exist_ok=True)
     conditional = kind == "two_year_plan" and not _can_plan(snapshot)
     stem = "group-soil-summary"
     if kind == "two_year_plan":
         stem = "group-soil-adjustment" if conditional else "group-two-year-plan"
     date = time.strftime("%Y%m%d-%H%M%S")
     filename = f"{stem}-{date}-{uuid.uuid4().hex[:8]}.md"
-    with (GROUP_OUTPUT_DIR / filename).open("x", encoding="utf-8", newline="\n") as report:
+    with (target / filename).open("x", encoding="utf-8", newline="\n") as report:
         report.write(content)
     return {"filename": filename, "relative_path": f"outputs/{filename}", "content": content, "conditional": conditional}

@@ -19,6 +19,7 @@ from .calc import (
     gypsum_requirement,
 )
 from .baidu_search import search_web
+from .demo_scope import PUBLIC_DATA, VISITOR_HEADER, visitor_directory
 from .rules import qc, diagnose_all
 from .workbench import analyze_case
 from .routes import route_compare
@@ -144,6 +145,7 @@ def soil_analyze_case(inputs: dict[str, Any] | None = None, ctx: Context = None)
     try:
         snapshot = _mcp_group_scenario(ctx, "base", inputs)
         if snapshot is not None:
+            snapshot = snapshot.for_agent_tools()
             return {
                 **group_comparison(snapshot), "plots": snapshot.plots, "totals": snapshot.totals, "qc": snapshot.qc,
                 "sections": analysis_sections(snapshot).model_dump(),
@@ -164,7 +166,7 @@ def soil_compare_routes(
     """
     try:
         snapshot = _mcp_group_scenario(ctx, scenario, inputs)
-        return group_comparison(snapshot) if snapshot is not None else route_compare(scenario, inputs)
+        return group_comparison(snapshot.for_agent_tools()) if snapshot is not None else route_compare(scenario, inputs)
     except ValueError as exc:
         return {"status": "invalid", "message": str(exc)}
 
@@ -178,12 +180,20 @@ def soil_write_report(
     无绑定时使用第五组 base 或 reduced。inputs 仅用于旧工作台的显式兼容。
     """
     try:
+        request = ctx.request_context.request if ctx is not None else None
+        visitor = visitor_directory(request.headers.get(VISITOR_HEADER) if request is not None else None)
+        if PUBLIC_DATA and visitor is None:
+            return {"status": "invalid", "message": "请从公网演示工作台发起报告任务。"}
+        output_dir = visitor / "workspace" / "outputs" if visitor else None
         snapshot = _mcp_group_scenario(ctx, scenario, inputs)
         if snapshot is None:
-            return write_report(kind, scenario=scenario, inputs=inputs)
+            report = write_report(kind, scenario=scenario, output_dir=output_dir, inputs=inputs)
+            if PUBLIC_DATA:
+                report.pop("path", None)
+            return report
         if snapshot.halted.get("input"):
             return {"status": "invalid", "message": "本次输入未通过质控，请修正后重新导出。"}
-        report = write_group_report(snapshot, kind)
+        report = write_group_report(snapshot, kind, output_dir=output_dir)
         return {"relative_path": report["relative_path"], "filename": report["filename"],
                 "conditional": report["conditional"],
                 "note": group_comparison(snapshot)["decision"]}

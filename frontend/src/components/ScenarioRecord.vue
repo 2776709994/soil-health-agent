@@ -37,7 +37,8 @@
     <section v-if="snapshot.monitoring" class="scenario-record-monitoring">
       <h3>监测反馈</h3>
       <p>{{ snapshot.monitoring.plotId }} 的监测 ECe 为 {{ number(snapshot.monitoring.ece, 2) }} dS/m，
-        目标为 {{ number(snapshot.monitoring.target, 2) }} dS/m。{{ snapshot.monitoring.reached ? '达到监测目标。' : '尚未达到监测目标。' }}</p>
+        <template v-if="snapshot.monitoring.reached == null">等待确认监测目标。</template>
+        <template v-else>目标为 {{ number(snapshot.monitoring.target, 2) }} dS/m。{{ snapshot.monitoring.reached ? '达到监测目标。' : '尚未达到监测目标。' }}</template></p>
     </section>
 
     <details class="scenario-record-params">

@@ -3,7 +3,7 @@
     <header class="workspace-page-heading">
       <div>
         <h1 id="library-title">资料库</h1>
-        <p>第五组提供给 Agent 查阅的课程资料。</p>
+        <p>第五组提交终稿。报告和数据单展示原始示例，当前情景以工作台核算结果为准。</p>
       </div>
     </header>
 
@@ -36,9 +36,9 @@ import data from '../../../agent-workspace/data/group-data.md?raw'
 import references from '../../../agent-workspace/data/group-references.md?raw'
 
 const documents = [
-  { id: 'report', label: '第五组技术报告', origin: '土壤小组作业(3).docx', icon: 'fileText', text: report },
-  { id: 'data', label: '第五组数据单', origin: '5组agent_数据单_V1.xlsx', icon: 'layers', text: data },
-  { id: 'references', label: '参考文献目录', origin: '报告原列书目', icon: 'book', text: references },
+  { id: 'report', label: '第五组技术报告', origin: '5组技术报告(6).docx', icon: 'fileText', text: report },
+  { id: 'data', label: '第五组数据单', origin: '5组agent_数据单_V1 (6).xlsx', icon: 'layers', text: data },
+  { id: 'references', label: '参考文献目录', origin: '终稿原列书目', icon: 'book', text: references },
 ]
 const selected = ref(documents[0].id)
 const selectedDoc = computed(() => documents.find(doc => doc.id === selected.value))

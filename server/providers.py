@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import os
 import uuid
@@ -48,7 +49,19 @@ class ProviderSelection(BaseModel):
 def _read() -> dict:
     if not REGISTRY.exists():
         return {"active_id": "spark", "providers": [SPARK.copy()]}
-    return json.loads(REGISTRY.read_text(encoding="utf-8"))
+    try:
+        registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
+        entries = registry["providers"]
+        if not isinstance(entries, list) or not all(
+            isinstance(entry, dict) and all(isinstance(entry.get(field), str) and entry[field]
+            for field in ("id", "name", "base_url", "model"))
+            and isinstance(entry.get("credential", ""), str)
+            for entry in entries
+        ) or registry["active_id"] not in {entry["id"] for entry in entries}:
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        raise HTTPException(503, "本机 Provider 配置文件不可读取，请检查配置文件。") from None
+    return registry
 
 
 def _write(registry: dict) -> None:
@@ -111,21 +124,35 @@ def _require_local(request: Request) -> None:
         raise HTTPException(403, "请通过本机地址打开 Provider 设置。")
 
 
+def _valid_endpoint(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        parts.port
+        host = parts.hostname
+        if not host or parts.username is not None or parts.password is not None or parts.query or parts.fragment or url.endswith(":"):
+            return False
+        if "\\" in url or any(ch.isspace() for ch in url):
+            return False
+        if host in {"localhost", "127.0.0.1", "::1"}:
+            return parts.scheme in {"http", "https"}
+        if parts.scheme != "https":
+            return False
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            # Reject alternate numeric IP spellings accepted by some resolvers.
+            name = host.rstrip(".")
+            return ("." in name and not name.endswith((".local", ".internal", ".localhost"))
+                    and any(ch.isalpha() for ch in name) and not name.lower().startswith("0x"))
+        return address.is_global and not address.is_multicast
+    except ValueError:
+        return False
+
+
 def _provider_values(payload: ProviderInput) -> dict:
     url = payload.base_url.strip().rstrip("/").removesuffix("/chat/completions").rstrip("/")
     name, model = payload.name.strip(), payload.model.strip()
-    try:
-        parts = urlsplit(url)
-        valid = (
-            parts.scheme in {"http", "https"} and parts.hostname
-            and (parts.scheme == "https" or parts.hostname in LOCAL_HOSTS)
-            and not (parts.username or parts.password or parts.query or parts.fragment)
-            and not any(ch.isspace() for ch in url) and not url.endswith(":")
-        )
-        parts.port
-    except ValueError:
-        valid = False
-    if not (valid and name and model):
+    if not (_valid_endpoint(url) and name and model):
         raise HTTPException(422, "请填写名称、模型 ID 和有效的 OpenAI 兼容 API 地址。远程接口须使用 HTTPS。")
     key = payload.api_key.get_secret_value().strip() if payload.api_key else ""
     if len(key) > 4096 or any(ch.isspace() for ch in key):
@@ -147,9 +174,11 @@ def active_provider() -> tuple[dict, str]:
     with _LOCK:
         registry = _read()
         provider = _find(registry, registry["active_id"])
+        if not _valid_endpoint(provider["base_url"]):
+            raise HTTPException(503, "默认 Provider 地址不可用，请在设置中修改。")
         try:
             return provider, _key(provider)
-        except (OSError, ValueError):
+        except (OSError, ValueError, ImportError):
             raise HTTPException(503, "本机无法读取 Provider 凭证，请在设置中重新填写。") from None
 
 

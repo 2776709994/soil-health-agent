@@ -1,14 +1,13 @@
 <template>
-  <div class="app-shell" :class="inAgentWorkspace ? 'agent-mode' : 'soil-mode'">
+  <div class="app-shell agent-mode">
     <WorkspaceHeader v-if="inAgentWorkspace" agent @open-agent="store.openAgent()" />
-    <AppSidebar v-if="inAgentWorkspace" />
+    <AppSidebar v-if="inAgentWorkspace" :settings-available="settingsAvailable" />
     <main v-if="inAgentWorkspace" ref="main" class="main">
       <AgentPanel v-show="activeTab === 'agent'" />
       <AgentRecords v-if="activeTab === 'records'" />
       <AgentLibrary v-if="activeTab === 'library'" />
-      <ProviderSettings v-if="activeTab === 'settings'" />
+      <ProviderSettings v-if="activeTab === 'settings' && settingsAvailable" />
     </main>
-    <SoilWorkbench v-if="!isAgentEntry && !inAgentWorkspace" />
 
     <transition name="fade">
       <div v-if="chatOpen" class="drawer-scrim" @click="closeChat"></div>
@@ -36,20 +35,21 @@ import AgentPanel from '@/components/AgentPanel.vue'
 import AgentRecords from '@/components/AgentRecords.vue'
 import ProviderSettings from '@/components/ProviderSettings.vue'
 import ArtifactDialog from '@/components/ArtifactDialog.vue'
-import SoilWorkbench from '@/components/SoilWorkbench.vue'
 
 const AgentLibrary = defineAsyncComponent(() => import('@/components/AgentLibrary.vue'))
 const agentTabs = new Set(['agent', 'records', 'library', 'settings'])
 const store = useCaseStore()
 const { activeTab, chatOpen } = storeToRefs(store)
-const { init, closeChat, openChat } = store
+const { closeChat, openChat } = store
 const isAgentEntry = window.location.pathname.endsWith('/agent.html')
 const main = ref(null)
+const settingsAvailable = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname)
 const inAgentWorkspace = computed(() => agentTabs.has(activeTab.value))
 
 function restoreAgentTab() {
   const tab = window.location.hash.slice(1)
-  if (agentTabs.has(tab) && tab !== 'agent') store.switchTab(tab)
+  if (tab === 'settings' && !settingsAvailable) store.openAgent()
+  else if (agentTabs.has(tab) && tab !== 'agent') store.switchTab(tab)
   else if (activeTab.value !== 'agent') store.openAgent()
 }
 
@@ -78,7 +78,6 @@ onMounted(() => {
     restoreAgentTab()
     window.addEventListener('hashchange', restoreAgentTab)
   }
-  init()
   window.addEventListener('keydown', onKey)
 })
 onUnmounted(() => {

@@ -108,9 +108,9 @@
       alkaliLevel:alkaliLevel, alkali:!valid?'待质控':esp===null?'疑似碱性障碍':['非碱化','轻度','中度','重度'][alkaliLevel],
       structLevel:!valid ? null : pl.BD > 1.5 ? 2 : pl.BD > 1.4 ? 1 : 0,
       fertLevel:!valid ? null : pl.OM >= 20 ? 0 : pl.OM >= 15 ? 1 : pl.OM >= 10 ? 2 : 3,
-      evidence:!valid?'D 待质控':'盐分 A · 结构/肥力 B · 钠化/排水 C',
+      evidence:!valid?'D 待质控':(ecKnown?'盐分 A':'盐分 D（方法待确认）')+' · 结构/肥力 B · 钠化/排水 C',
       evidenceGrades:valid?{salinity:ecKnown?'A':'D', sodicity:'C', structure:'B', fertility:'B', drainage:'C'}:{salinity:'D', sodicity:'D', structure:'D', fertility:'D', drainage:'D'},
-      missing:!valid?[]:missingSodicity.concat(['地下水埋深','排水去向与水质','材料品质']),
+      missing:!valid?[]:missingSodicity.concat(['主要离子','地下水埋深','排水去向与水质','材料品质']),
       qcBlocked:!valid, waterInputBlocked:fields.includes('target') || fields.includes('ECd'), limitedGypsum:limitedGypsum,
       gypsumRange:valid && limitedGypsum ? [0,86 * 18 * (45 - 10) * pl.BD * 0.2 / 1000 * pl.area / HA_MU / 0.85] : null,
       eceSource:pl.monitoringEce ? '第二年监测实测' : pl.ECe === DEFAULT_PLOTS.find(function(base){return base.id===pl.id;})?.ECe ? '教师给定' : '情景录入'
@@ -238,6 +238,9 @@
       var organicMatter = compost * 0.50 + p.purchased * 0.70 * 0.45;
       omIncrease = organicShortfall === null ? null : organicMatter * 0.30 * 1000 / (totalArea * 180);
     }
+    var fieldArea = out.plots.reduce(function(sum, row){ return sum + (row.qcBlocked ? 0 : row.area); }, 0);
+    var poorDrainArea = out.plots.reduce(function(sum, row){ return sum + (!row.qcBlocked && row.drain === '较差' ? row.area : 0); }, 0);
+    var engineering = {area:fieldArea, drainage:poorDrainArea, monitoring:out.plots.length * 6};
     var cost = {}, costLines = [], sub = null, reserve = null;
     if (!halted.cost) {
       costLines = [
@@ -248,11 +251,11 @@
         costLine('堆制', compost, 't（干基）', 120),
         costLine('外购有机肥', p.purchased, 't', p.organicPrice),
         costLine('施用人工', tot.gypsumProduct + organicTotal, 't', p.laborRate),
-        costLine('暗管排水', 80, '亩', 1200),
+        costLine('暗管排水', engineering.drainage, '亩', 1200),
         costLine('深松', 120, '亩', 60),
-        costLine('耐盐品种', 200, '亩', 45),
-        costLine('覆盖', 80, '亩', 60),
-        costLine('监测', 30, '样次', 350),
+        costLine('耐盐品种', engineering.area, '亩', 45),
+        costLine('覆盖', engineering.drainage, '亩', 60),
+        costLine('监测', engineering.monitoring, '样次', 350),
         costLine('水费', tot.water, 'm³', 0.4)
       ];
       costLines.forEach(function(line){ cost[line.name] = line.amount; });
@@ -274,7 +277,7 @@
     };
 
     // --- 四条路线 ---
-    out.schemes = buildSchemes(s, out);
+    out.schemes = buildSchemes(s, out, engineering);
     out.checkpoints = checkpoints(out);
     out.workflow.push(
       {id:'routes', label:'工程约束与路线迭代', status:halted.diagnosis?'blocked':out.checkpoints.d3.status==='passed'?'done':'limited'},
@@ -326,7 +329,7 @@
     ].sort(function(a,b){return scores[b.key]-scores[a.key];});
   }
 
-  function buildSchemes(s, out){
+  function buildSchemes(s, out, engineering){
     var p = s.params, h = out.halted;
     var strict = s.mode === 'strict';
     var list = out.candidates.slice().sort(function(a,b){return a.key.localeCompare(b.key);});
@@ -350,13 +353,13 @@
 
       var cost = null;
       if (!waterUnavailable && !h.costs && !(sc.gypsum && (h.gypsum || h.gypsumPrice)) && !(sc.organic && (h.organic || h.organicPrice))) {
-        cost = 30 * 350 + water * 0.4;
+        cost = engineering.monitoring * 350 + water * 0.4;
         if (sc.gypsum) cost += gypsumProd * (p.gypsumPrice + 30 * p.transportRate + p.laborRate);
         if (sc.organic) {
           cost += p.straw * 120 + p.manure * 250 + (p.straw * 10 + p.manure * 15) * p.transportRate
             + out.totals.compost * 120 + p.purchased * p.organicPrice + 120 * 60 + out.totals.organic * p.laborRate;
         }
-        if (sc.drainage) cost += 80 * 1200 + 200 * 45 + 80 * 60;
+        if (sc.drainage) cost += engineering.drainage * (1200 + 60) + engineering.area * 45;
         cost *= 1.10;
       }
 
@@ -401,10 +404,13 @@
       plots.push(extra);
       var params = clone(DEFAULT_PARAMS);
       var r = compute({mode:'scenario', plots:plots, params:params});
-      var a = r.plots[2], b = r.plots[5];
-      var pass = Math.abs(a.w - 39.9) < 0.4 && a.reach && !b.reach && b.w <= 40 && b.main[0] === '排水';
+      var a = r.plots[2];
+      params.waterCap = 30;
+      var b = compute({mode:'scenario', plots:[extra], params:params}).plots[0];
+      var pass = Math.abs(a.w - 39.9) < 0.05 && a.designReached && !b.reach
+        && b.w === 30 && Math.abs(b.net + 49.5) < 0.1 && b.ece2 === 4 && b.main[0] === '排水';
       results.push({id:'T2', name:'相同 ECe、不同排水', pass:pass,
-        expect:'S03 需水 39.9 → 2.50 达标；S03b 净排盐 ≤ 0，ECe 仍 4.00',
+        expect:'S03 在 40 上限下用水 39.9，ECe 到 2.50；S03b 在 30 上限下净排盐约 −49.5，ECe 仍 4.00',
         actual:'S03 W=' + a.w.toFixed(1) + ' → ' + a.ece2.toFixed(2) + (a.reach?' 达标':' 未达')
           + '；S03b W=' + b.w.toFixed(1) + ' 净排盐=' + (b.net===null?'—':b.net.toFixed(1)) + ' → ' + b.ece2.toFixed(2)});
     })();
@@ -430,14 +436,19 @@
 
     // T5 原料供应不足
     (function(){
-      var need = 1.2 * 200;
-      var supply = (DEFAULT_PARAMS.straw + DEFAULT_PARAMS.manure) * DEFAULT_PARAMS.compostYield;
-      var gap = need - supply;
-      var buyCost = gap * DEFAULT_PARAMS.organicPrice;
-      var pass = Math.abs(gap - 150) < 1 && Math.abs(buyCost/10000 - 9.3) < 0.1;
+      var draft = createDraft();
+      draft.params.purchased = 0;
+      var before = compute(draft);
+      draft.params.purchased = before.totals.organicShortfall;
+      var after = compute(draft);
+      var buyCost = after.totals.cost['外购有机肥'];
+      var pass = before.totals.compost === 90 && before.totals.organicShortfall === 200
+        && before.schemes.find(function(route){ return route.key === 'D'; }).organicShortfall === 200
+        && after.totals.organicShortfall === 0 && buyCost === 124000;
       results.push({id:'T5', name:'原料供应不足', pass:pass,
-        expect:'需求 240 t，供给 90 t，缺口 150 t，外购 9.3 万元',
-        actual:'需求 ' + need + ' t，供给 ' + supply + ' t，缺口 ' + gap + ' t，外购 ' + (buyCost/10000).toFixed(1) + ' 万元'});
+        expect:'按五块地的模拟用量需求为 290 t。堆肥 90 t，需外购 200 t，费用 12.4 万元',
+        actual:'堆肥 ' + before.totals.compost + ' t，缺口 ' + before.totals.organicShortfall
+          + ' t，外购 ' + (buyCost/10000).toFixed(1) + ' 万元，剩余缺口 ' + after.totals.organicShortfall + ' t'});
     })();
 
     // T6 供水上限 -25%
@@ -481,7 +492,7 @@
         water:t.water, reached:t.reached, waterSatisfied:t.waterSatisfied, designReached:t.designReached, costTotal:t.costTotal, balance:t.balance,
         gypsumProduct:t.gypsumProduct, organic:t.organic, compost:t.compost, compostWet:t.compostWet,
         biocharDry:t.biocharDry, organicShortfall:t.organicShortfall,
-        omIncrease:t.omIncrease, cost:t.cost, reserve:t.reserve
+        omIncrease:t.omIncrease, cost:t.cost, reserve:t.reserve, costLines:t.costLines
       },
       halted: res.halted,
       qc: res.qc,

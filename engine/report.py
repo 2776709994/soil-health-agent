@@ -1,12 +1,15 @@
 """两年计划与摘要直接使用工作台的分析结果。"""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
 from .workbench import analyze_case
 
-OUTPUT_DIR = Path(__file__).resolve().parents[1] / "agent-workspace" / "outputs"
+PUBLIC_DATA = os.environ.get("SOIL_PUBLIC_DATA_DIR")
+WORKSPACE = Path(PUBLIC_DATA) / "workspace" if PUBLIC_DATA else Path(__file__).resolve().parents[1] / "agent-workspace"
+OUTPUT_DIR = WORKSPACE / "outputs"
 
 
 def build_two_year_plan(scenario: str = "base", inputs: dict[str, Any] | None = None) -> str:
