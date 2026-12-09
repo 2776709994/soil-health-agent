@@ -52,7 +52,7 @@ pwsh -ExecutionPolicy Bypass -File .\deploy\start-local.ps1 -Lan -TunnelHostname
 
 Vue 诊断首页用 `engine/group-calculator.js` 即时核算。`/api/home-analysis` 根据当前四路线情景生成说明，分析记录和 Agent 的工具调用使用相同情景。双击项目目录中的 `soil-agent.html` 可离线核算，也使用同一计算器。
 
-`/api/analysis` 与 `web/` 为旧三路线兼容入口。旧存档可以查阅。提供当前四路线情景时，Agent 的核算与导出以当前情景为准。
+`/api/analysis` 保留旧三路线接口，旧存档仍可查阅。当前工作台提供四路线情景时，Agent 的核算与导出以当前情景为准。
 
 ## 模型和搜索
 
