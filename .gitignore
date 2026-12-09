@@ -14,3 +14,9 @@ __pycache__/
 /frontend/.vite/
 agent-workspace/outputs/
 server/data/
+
+# 课程原件与答辩资料
+/5组agent_数据单_V1 (6).xlsx
+/5组技术报告(6).docx
+/智护净土，创见未来——第三届土壤污染控制工程课程创新挑战赛(1).pdf
+/答辩学习指南.html
