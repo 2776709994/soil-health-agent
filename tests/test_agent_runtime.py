@@ -1,5 +1,7 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+import json
 import sys
 
 import httpx
@@ -8,6 +10,78 @@ from fastapi.testclient import TestClient
 
 from server import main as bridge
 from server.providers import _valid_endpoint
+
+
+@pytest.mark.parametrize("event_type", ["response.completed", "response.output_text.done"])
+def test_spark_home_analysis_reads_completed_response(monkeypatch, event_type):
+    from server import home_analysis
+    from server.providers import SPARK
+
+    notes = {"preferred_route": "C", "routes": dict.fromkeys("ABCD", "条件性建议"), "next_steps": "补测"}
+    event = {"type": "response.completed", "response": {"output": [
+        {"type": "message", "content": [{"type": "output_text", "text": json.dumps(notes)}]},
+    ]}}
+    if event_type == "response.output_text.done":
+        event = {"type": event_type, "text": json.dumps(notes)}
+
+    def open_response(request, timeout):
+        payload = json.loads(request.data)
+        assert payload["stream"] is True
+        assert payload["reasoning"]["effort"] == "none"
+        delta = {"type": "response.output_text.delta", "delta": '{"preferred_route":'}
+        return BytesIO(b"".join(b"data: " + json.dumps(item).encode() + b"\n\n" for item in (delta, event)))
+
+    monkeypatch.setattr(home_analysis, "open_url", open_response)
+    deltas = []
+    result = home_analysis._model_answer(SPARK, "test", "{}", ["C"], deltas.append)
+    assert deltas == [{"type": "text_delta", "text": '{"preferred_route":'}]
+    assert result.model_dump() == notes
+
+
+def test_demo_home_analysis_calls_model_and_isolates_records(tmp_path, monkeypatch):
+    from engine import demo_scope, group_workbench as group
+    from server import home_analysis
+    from server.tunnel_access import TunnelAccess
+
+    host = "soil.example.com"
+    monkeypatch.setattr(bridge.app.state, "demo_accesses", {host: TunnelAccess(host)}, raising=False)
+    monkeypatch.setattr(demo_scope, "PUBLIC_DATA", str(tmp_path))
+    monkeypatch.setattr(group, "GROUP_DB", tmp_path / "scenarios.sqlite3")
+    monkeypatch.setattr(home_analysis, "active_provider", lambda: ({"id": "spark", "model": "spark-x2.6"}, "test"))
+    calls = []
+
+    def model_answer(*args):
+        calls.append(args)
+        args[-1]({"type": "text_delta", "text": '模型输出'})
+        if len(calls) == 1:
+            raise home_analysis.IncompleteModelResponse("stream_closed")
+        return home_analysis.ModelNotes(
+            preferred_route="C", routes={key: "模型路线解读" for key in group.ROUTES}, next_steps="补测",
+        )
+
+    monkeypatch.setattr(home_analysis, "_model_answer", model_answer)
+    client = TestClient(bridge.app, base_url=f"https://{host}", client=("127.0.0.1", 50000))
+    stranger = TestClient(bridge.app, base_url=f"https://{host}", client=("127.0.0.1", 50001))
+    baseline = client.get("/api/home-analysis/baseline")
+    assert baseline.status_code == 200
+    assert baseline.json()["sections"]["basis"]
+    assert set(baseline.json()["plots"]) == {"S01", "S02", "S03", "S04", "S05"}
+    assert not calls
+    snapshot = group.baseline_snapshot().model_dump()
+    response = client.post("/api/home-analysis/stream", json=snapshot)
+    assert response.status_code == 200, response.text
+    assert response.text.startswith(": analyzing\n\n")
+    assert len(calls) == 2
+    events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+    assert [event["type"] for event in events] == ["text_delta", "retry", "text_delta", "result"]
+    result = events[-1]["answer"]
+    assert result["provenance"]["model"] == "spark-x2.6"
+    identifier = result["record_id"]
+    assert client.get(f"/api/diagnosis-records/{identifier}").status_code == 200
+    assert stranger.get(f"/api/diagnosis-records/{identifier}").status_code == 404
+    report = client.post("/api/group-report", json={"record_id": identifier, "snapshot": snapshot})
+    assert report.status_code == 200
+    assert "模型路线解读" in report.json()["content"]
 
 
 def test_workbench_api_limits_access_to_local_client():

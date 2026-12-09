@@ -4,7 +4,9 @@ import WorkspaceHeader from './WorkspaceHeader.vue'
 import AppIcon from './AppIcon.vue'
 import SoilNumberField from './SoilNumberField.vue'
 import { request } from '../api/analysis.js'
+import { readAgentEvents } from '../api/agentEvents.js'
 import { downloadGroupReport, homeScenarioKey } from '../api/groupScenario.js'
+import baselineAnalysis from '../../../engine/group-baseline-analysis.json'
 
 const { createDraft, restoreDraft, compute, scenarioSnapshot, runChecks } = globalThis.SoilGroupCalculator
 const storageKey = homeScenarioKey
@@ -145,31 +147,62 @@ async function goToIssue(issue) {
   target?.focus()
 }
 
-const modelResult = ref(null)
+const baselineDraft = createDraft()
+const baselineSnapshot = scenarioSnapshot(baselineDraft, compute(baselineDraft))
+const baselineKey = JSON.stringify(baselineSnapshot)
+const isBaseline = computed(() => JSON.stringify({
+  ...snapshot.value, selectedPlot: baselineSnapshot.selectedPlot,
+}) === baselineKey)
+const baselineResult = { key: baselineKey, answer: baselineAnalysis, baseline: true }
+const latestResult = ref(null)
+const modelResult = computed(() => isBaseline.value ? baselineResult : latestResult.value || baselineResult)
 const analyzing = ref(false)
 const exporting = ref(false)
 const message = ref('')
+const streamingText = ref('')
 const requestKey = computed(() => JSON.stringify(snapshot.value))
-const stale = computed(() => modelResult.value && modelResult.value.key !== requestKey.value)
+const stale = computed(() => modelResult.value.baseline ? !isBaseline.value : modelResult.value.key !== requestKey.value)
 const exportLabel = computed(() => result.value.halted.diagnosis ? '导出质控记录'
   : result.value.checkpoints.d3.status === 'passed' ? '导出两年方案' : '导出调整建议')
 const sections = { basis: '依据', calculation: '计算', limitations: '限制', next_steps: '下一步' }
 
+const previewLabels = { A: 'A 路线', B: 'B 路线', C: 'C 路线', D: 'D 路线', next_steps: '下一步' }
+const previewFields = Object.entries(previewLabels).map(([key, label]) => ({
+  label, pattern: new RegExp(String.raw`"${key}"\s*:\s*"((?:[^"\\\x00-\x1f]|\\(?:u[0-9a-fA-F]{4}|["\\/bfnrt]))*)`),
+}))
+const streamPreview = computed(() => {
+  return previewFields.flatMap(({ label, pattern }) => {
+    const value = pattern.exec(streamingText.value)?.[1]
+    return value ? [{ label, text: JSON.parse('"' + value + '"') }] : []
+  })
+})
+
 async function analyze() {
-  if (analyzing.value || result.value.halted.input) return
+  if (analyzing.value || isBaseline.value || result.value.halted.input) return
   analyzing.value = true
   message.value = ''
+  streamingText.value = ''
   const key = requestKey.value
   try {
-    const answer = await request('/api/home-analysis', {
+    const response = await request('/api/home-analysis/stream', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: key,
+    }, { stream: true })
+    let answer
+    let analysisError
+    await readAgentEvents(response, event => {
+      if (event.type === 'text_delta') streamingText.value += event.text
+      if (event.type === 'retry') streamingText.value = ''
+      if (event.type === 'result') answer = event.answer
+      if (event.type === 'error') analysisError = event.message
     })
-    modelResult.value = { key, answer }
+    if (!answer) throw new Error(analysisError || '模型分析连接已中断，请重试。')
+    latestResult.value = { key, answer }
     message.value = answer.record_id ? '分析已保存至诊断记录。' : '当前情景的规则分析已完成。'
   } catch (error) {
     message.value = error.message
   } finally {
     analyzing.value = false
+    streamingText.value = ''
   }
 }
 
@@ -225,7 +258,7 @@ function addMonitoring() {
 
 function reset() {
   if (analyzing.value || exporting.value) return
-  modelResult.value = null
+  latestResult.value = null
   message.value = ''
   draft.value = createDraft()
   monitorId.value = draft.value.selected
@@ -412,14 +445,18 @@ const checkCount = computed(() => checks.value.filter(check => check.pass).lengt
                 </table>
               </div>
               <div class="soil-actions" :class="{ 'is-busy': analyzing }">
-                <button type="button" class="soil-primary" :disabled="analyzing || result.halted.input" @click="analyze"><AppIcon name="chat" :size="16" />{{ analyzing ? '分析中…' : '重新分析' }}</button>
+                <button type="button" class="soil-primary" :disabled="analyzing || isBaseline || result.halted.input" @click="analyze"><AppIcon name="chat" :size="16" />{{ analyzing ? '分析中…' : '重新分析' }}</button>
                 <button type="button" class="soil-secondary" :disabled="exporting || result.halted.input" @click="exportReport"><AppIcon name="download" :size="16" />{{ exporting ? '导出中…' : exportLabel }}</button>
                 <a :href="reportUrl">诊断记录</a>
               </div>
-              <p v-if="message || stale || analyzing" class="soil-help" :class="{ 'is-busy': analyzing }" role="status">{{ analyzing ? 'Agent 正在分析提交时的条件。' : message }} {{ stale ? '条件已变化，下方为上一组条件的分析。' : '' }}</p>
-              <section v-if="modelResult" class="soil-agent-answer" aria-labelledby="answer-heading">
-                <h3 id="answer-heading">{{ modelResult.answer.record_id ? 'Agent 分析' : '规则分析' }}</h3><p>{{ modelResult.answer.summary }}</p>
-                <div class="soil-answer-grid" v-if="modelResult.answer.sections">
+              <p v-if="message || stale || analyzing || isBaseline" class="soil-help" :class="{ 'is-busy': analyzing }" role="status">{{ analyzing ? 'Agent 正在分析提交时的条件。' : message || (isBaseline ? '修改参数后可重新分析。' : '') }} {{ stale ? (modelResult.baseline ? '条件已变化，下方仍为基准分析。' : '条件已变化，下方为上一组条件的分析。') : '' }}</p>
+              <section v-if="analyzing && streamPreview.length" class="soil-agent-answer" aria-labelledby="stream-heading">
+                <h3 id="stream-heading">Agent 正在生成</h3>
+                <dl><template v-for="item in streamPreview" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.text }}</dd></template></dl>
+              </section>
+              <section class="soil-agent-answer" aria-labelledby="answer-heading">
+                <h3 id="answer-heading">{{ modelResult.baseline ? '基准分析' : modelResult.answer.provenance ? 'Agent 分析' : '规则分析' }}</h3><p>{{ modelResult.answer.summary }}</p>
+                <div v-if="modelResult.answer.sections" class="soil-answer-grid">
                   <section v-for="(title, key) in sections" :key="key"><h4>{{ title }}</h4><ul><li v-for="line in modelResult.answer.sections[key]" :key="line">{{ line }}</li></ul></section>
                 </div>
                 <dl v-if="modelResult.answer.routes"><template v-for="(line, key) in modelResult.answer.routes" :key="key"><dt>{{ key }} 路线</dt><dd>{{ line }}</dd></template></dl>

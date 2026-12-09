@@ -15,6 +15,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from .demo_scope import visitor_directory
+
 BASE = Path(__file__).resolve().parents[1]
 PUBLIC_DATA = os.environ.get("SOIL_PUBLIC_DATA_DIR")
 GROUP_DB = (Path(PUBLIC_DATA) if PUBLIC_DATA else BASE / "server" / "data") / "group-scenarios.sqlite3"
@@ -239,9 +241,11 @@ def baseline_snapshot(scenario: str = "base") -> HomeSnapshot:
     return HomeSnapshot.model_validate_json(_baseline_json(scenario))
 
 
-def _connect():
-    GROUP_DB.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(GROUP_DB, timeout=10)
+def _connect(*, analysis_records: bool = False):
+    visitor = visitor_directory() if analysis_records else None
+    database = visitor / GROUP_DB.name if visitor else GROUP_DB
+    database.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(database, timeout=10)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA busy_timeout = 10000")
@@ -280,7 +284,7 @@ def load_snapshot(identifier: str) -> HomeSnapshot:
 
 def save_analysis(snapshot: HomeSnapshot, answer: HomeAnalysis) -> dict:
     record = {"id": uuid.uuid4().hex, "created_at": int(time.time() * 1000)}
-    with closing(_connect()) as connection, connection:
+    with closing(_connect(analysis_records=True)) as connection, connection:
         identifier = _save_snapshot(connection, snapshot)
         connection.execute(
             "INSERT INTO home_analyses VALUES (?, ?, ?, ?)",
@@ -290,7 +294,7 @@ def save_analysis(snapshot: HomeSnapshot, answer: HomeAnalysis) -> dict:
 
 
 def list_analyses() -> list[dict]:
-    with closing(_connect()) as connection:
+    with closing(_connect(analysis_records=True)) as connection:
         rows = connection.execute("""
             SELECT a.id, a.created_at, s.snapshot FROM home_analyses a
             JOIN scenarios s ON a.scenario_id = s.id ORDER BY a.created_at DESC LIMIT 200
@@ -304,7 +308,7 @@ def list_analyses() -> list[dict]:
 
 
 def read_analysis(identifier: str) -> tuple[int, HomeSnapshot, HomeAnalysis]:
-    with closing(_connect()) as connection:
+    with closing(_connect(analysis_records=True)) as connection:
         row = connection.execute("""
             SELECT a.created_at, a.answer, s.snapshot FROM home_analyses a
             JOIN scenarios s ON a.scenario_id = s.id WHERE a.id = ?

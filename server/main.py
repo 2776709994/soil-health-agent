@@ -48,7 +48,8 @@ PUBLIC_CHILD_ENV = {
     "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
 }
 PUBLIC_AGENT_EVENTS = {
-    "session": ("sessionId",), "status": ("phase", "message"), "thinking": ("text",), "thinking_delta": ("text",),
+    "session": ("sessionId",), "status": ("phase", "message"), "live_start": (),
+    "thinking": ("text",), "thinking_delta": ("text",),
     "text": ("text",), "text_delta": ("text",), "tool_call": ("callId", "tool", "input"),
     "tool_result": ("callId", "tool", "status", "result"), "final": ("text", "sessionId"),
 }
@@ -446,7 +447,7 @@ async def agent_stream(req: AgentRequest):
         "详细台账、清单或方案写入 outputs/。如果任务只要求生成文件，直接写目标文件，"
         "不要重复完整诊断或无关计算。\n\n任务：" + req.message
     )
-    return await _stream_agent(req, task, session_id=req.session_id, task_id=req.task_id)
+    return await _stream_agent(req, task, session_id=req.session_id, task_id=req.task_id, live=True)
 
 
 async def _stream_agent(

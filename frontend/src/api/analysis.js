@@ -1,12 +1,13 @@
 const API_BASE = import.meta.env.VITE_API_BASE || ''
 
-export async function request(path, options = {}) {
+export async function request(path, options = {}, { stream = false } = {}) {
   let res
   try {
     res = await fetch(`${API_BASE}${path}`, options)
   } catch (err) {
     throw new Error(`无法连接工作台服务（${err.message || '网络错误'}）`)
   }
+  if (res.ok && stream) return res
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     if (!data && (res.status === 504 || res.status === 524)) {

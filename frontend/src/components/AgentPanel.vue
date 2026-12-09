@@ -50,9 +50,9 @@
       </aside>
 
       <div class="agent-chat-pane">
-        <section ref="threadRef" class="agent-thread card">
-          <div class="agent-thread-scroll">
-            <div v-if="!agentMessages.length && !agentFinal" class="agent-empty">
+        <section class="agent-thread card">
+          <div ref="threadRef" class="agent-thread-scroll">
+            <div v-if="!agentMessages.length" class="agent-empty">
               <div class="agent-empty-icon"><app-icon name="flask" :size="26" /></div>
               <h3>你想分析什么？</h3>
               <p>可以查询报告里的计算口径，也可以让 Agent 核算或生成文件。</p>
@@ -74,10 +74,15 @@
                 <div class="agent-user-text">{{ m.text }}</div>
               </div>
 
-              <details v-else-if="m.kind === 'thinking'" class="agent-thinking">
-                <summary><app-icon name="activity" :size="13" /> 思考过程</summary>
+              <details v-else-if="m.kind === 'thinking'" class="agent-thinking" :open="agentRunning && m.turnId === agentTaskId && m.streaming">
+                <summary><app-icon name="activity" :size="13" /> 推理摘要</summary>
                 <pre>{{ m.text }}</pre>
               </details>
+
+              <div v-else-if="m.kind === 'final'" class="agent-final">
+                <header><app-icon name="check" :size="15" /> 最终答案</header>
+                <MarkdownView :text="m.text" />
+              </div>
 
               <div v-else-if="m.kind === 'text'" class="agent-text">
                 <app-icon name="chat" :size="14" />
@@ -101,7 +106,7 @@
 
             <div v-if="agentRunning" class="agent-running">
               <span class="typing"><span></span><span></span><span></span></span>
-              Agent 正在执行…
+              {{ agentStatus }}…
             </div>
 
             <div v-if="agentError" class="agent-error">
@@ -109,10 +114,6 @@
               {{ agentError }}
             </div>
 
-            <div v-if="agentFinal" class="agent-final">
-              <header><app-icon name="check" :size="15" /> 最终答案</header>
-              <MarkdownView :text="agentFinal" />
-            </div>
           </div>
         </section>
 
@@ -169,7 +170,6 @@ const {
   agentRunning,
   agentStatus,
   agentError,
-  agentFinal,
   agentTaskId,
   agentSessionId,
   agentArtifacts,
@@ -254,7 +254,7 @@ const scrollThread = () => {
 
 watch(() => agentMessages.value.length, scrollThread, { flush: 'post' })
 watch(agentRunning, scrollThread, { flush: 'post' })
-watch(agentFinal, scrollThread, { flush: 'post' })
+watch(() => agentMessages.value.at(-1)?.text, scrollThread, { flush: 'post' })
 
 const submit = () => runAgent(agentPrompt.value)
 const runSuggestion = text => runAgent(text)

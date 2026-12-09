@@ -95,7 +95,6 @@ export const useCaseStore = defineStore('case', () => {
   const agentRunning = ref(false)
   const agentStatus = ref('待命')
   const agentError = ref('')
-  const agentFinal = ref('')
   const agentTaskId = ref('')
   const agentSessionId = ref('')
   const agentArtifacts = ref([])
@@ -709,7 +708,7 @@ export const useCaseStore = defineStore('case', () => {
     })
     const body = JSON.stringify({
       id: key, title, sessionId: agentSessionId.value || null,
-      messages, final: agentFinal.value, status: agentStatus.value,
+      messages, status: agentStatus.value,
     })
     pendingHistoryWrite = pendingHistoryWrite.then(async () => {
       try {
@@ -726,11 +725,25 @@ export const useCaseStore = defineStore('case', () => {
 
   const selectAgentSession = async (key, { reportError = false } = {}) => {
     try {
+      await pendingHistoryWrite
       const row = await request(`/api/agent/sessions/${encodeURIComponent(key)}`)
-      if (agentRunning.value) cancelAgent()
+      if (agentRunning.value) {
+        cancelAgent()
+        saveAgentSession()
+        agentTaskId.value = ''
+        agentRunning.value = false
+      }
       agentCurrentKey.value = row.id || key
-      agentMessages.value = row.messages || []
-      agentFinal.value = row.final || ''
+      const messages = row.messages || []
+      const lastUser = messages.findLastIndex(message => message.kind === 'user')
+      const legacyFinal = row.final?.trim()
+      if (legacyFinal) {
+        const duplicate = messages.findLastIndex(message =>
+          (message.kind === 'text' || message.kind === 'final') && message.text?.trim() === legacyFinal)
+        if (duplicate > lastUser) messages[duplicate] = { ...messages[duplicate], kind: 'final' }
+        else messages.push({ kind: 'final', text: row.final })
+      }
+      agentMessages.value = messages
       agentSessionId.value = row.sessionId || ''
       agentStatus.value = row.status || '待命'
       agentError.value = ''
@@ -774,16 +787,16 @@ export const useCaseStore = defineStore('case', () => {
     if (agentRunning.value) cancelAgent()
     if (agentMessages.value.length) saveAgentSession()
     agentMessages.value = []
-    agentFinal.value = ''
     agentError.value = ''
     agentSessionId.value = ''
     agentTaskId.value = ''
+    agentRunning.value = false
     agentCurrentKey.value = ''
     agentStatus.value = '待命'
     agentPrompt.value = ''
   }
 
-  const handleAgentEvent = (event) => {
+  const handleAgentEvent = (event, turn) => {
     if (!event || !event.type) return
     if (event.type === 'task') {
       agentTaskId.value = event.taskId || agentTaskId.value
@@ -797,27 +810,41 @@ export const useCaseStore = defineStore('case', () => {
       if (event.phase === 'step_start') agentStatus.value = '执行中'
       return
     }
-    if (event.type === 'thinking' && event.text) {
-      agentMessages.value.push({ kind: 'thinking', text: event.text })
+    if (event.type === 'live_start') {
+      turn.parts = {}
+      agentStatus.value = '模型正在处理'
       return
     }
-    if (event.type === 'text' && event.text) {
-      agentMessages.value.push({ kind: 'text', text: event.text })
+    if (['thinking_delta', 'text_delta', 'thinking', 'text'].includes(event.type) && event.text) {
+      const live = event.type.endsWith('_delta')
+      const kind = event.type.startsWith('thinking') ? 'thinking' : 'text'
+      const index = turn.parts[kind]
+      const part = index === undefined ? null : agentMessages.value[index]
+      if (part && (live || part.streaming)) {
+        part.text = live ? part.text + event.text : event.text
+        part.streaming = live
+      } else {
+        turn.parts[kind] = agentMessages.value.length
+        agentMessages.value.push({ kind, text: event.text, streaming: live, turnId: turn.id })
+      }
+      agentStatus.value = kind === 'thinking' ? '正在接收推理摘要' : '正在生成回复'
       return
     }
     if (event.type === 'tool_call') {
       agentMessages.value.push({
         kind: 'tool',
+        turnId: turn.id,
         callId: event.callId,
         tool: event.tool || 'tool',
         input: event.input || {},
         status: 'running',
         result: '',
       })
+      agentStatus.value = '正在调用工具'
       return
     }
     if (event.type === 'tool_result') {
-      const tool = agentMessages.value.find(m => m.kind === 'tool' && m.callId === event.callId)
+      const tool = agentMessages.value.find(m => m.kind === 'tool' && m.turnId === turn.id && m.callId === event.callId)
       if (tool) {
         tool.status = event.status || 'completed'
         tool.result = String(event.result || '').slice(0, 4000)
@@ -825,48 +852,38 @@ export const useCaseStore = defineStore('case', () => {
       return
     }
     if (event.type === 'final') {
-      const finalText = event.text || ''
-      if (finalText.trim()) {
-        for (let i = agentMessages.value.length - 1; i >= 0; i -= 1) {
-          const m = agentMessages.value[i]
-          if (m.kind === 'text' && m.text.trim() === finalText.trim()) {
-            agentMessages.value.splice(i, 1)
-            break
-          }
-        }
-      }
-      agentFinal.value = finalText
       agentSessionId.value = event.sessionId || agentSessionId.value
+      const finalText = event.text?.trim()
       if (!finalText) {
         agentError.value ||= 'Agent 未返回最终答案。'
         agentStatus.value = '失败'
-        agentRunning.value = false
-        saveAgentSession()
         return
       }
+      if (!turn.final) {
+        const messages = agentMessages.value
+        let start = messages.length
+        while (start > 0 && messages[start - 1].turnId === turn.id && messages[start - 1].kind === 'text') start -= 1
+        const previousText = messages.slice(start).map(message => message.text.trim()).join('\n')
+        const answer = { kind: 'final', text: finalText, turnId: turn.id }
+        if (previousText === finalText) messages.splice(start, messages.length - start, answer)
+        else messages.push(answer)
+      }
+      turn.final = true
       agentStatus.value = '完成'
-      agentRunning.value = false
       refreshArtifacts()
-      saveAgentSession()
       return
     }
     if (event.type === 'turn_end' && (event.reason || {}).kind === 'max-tokens') {
       agentError.value = '模型思考超长，未产出最终答案。请缩短问题或重试。'
       agentStatus.value = '失败'
-      agentRunning.value = false
-      saveAgentSession()
       return
     }
     if (event.type === 'agent_error') {
       agentError.value = event.message || 'Agent 执行失败'
       agentStatus.value = '失败'
-      agentRunning.value = false
-      saveAgentSession()
     }
     if (event.type === 'cancelled') {
       agentStatus.value = '已停止'
-      agentRunning.value = false
-      saveAgentSession()
     }
   }
 
@@ -874,15 +891,15 @@ export const useCaseStore = defineStore('case', () => {
     const text = String(prompt ?? agentPrompt.value).trim()
     if (!text || agentRunning.value) return
     if (!agentCurrentKey.value) agentCurrentKey.value = `chat-${Date.now()}`
-    agentMessages.value.push({ kind: 'user', text })
+    const taskId = `task-${Date.now()}`
+    const turn = { id: taskId, parts: {}, final: false }
+    agentTaskId.value = taskId
+    agentMessages.value.push({ kind: 'user', text, turnId: taskId })
     agentPrompt.value = ''
-    agentFinal.value = ''
     agentError.value = ''
     agentStatus.value = '运行中'
     agentRunning.value = true
     saveAgentSession()
-    const taskId = `task-${Date.now()}`
-    agentTaskId.value = taskId
     try {
       const res = await fetch(`${API_BASE}/api/agent/stream`, {
         method: 'POST',
@@ -899,23 +916,21 @@ export const useCaseStore = defineStore('case', () => {
         throw new Error(data.detail || `HTTP ${res.status}`)
       }
       await readAgentEvents(res, event => {
-        if (agentTaskId.value === taskId) handleAgentEvent(event)
+        if (agentTaskId.value === taskId) handleAgentEvent(event, turn)
       })
-      if (agentTaskId.value !== taskId) return
-      if (agentRunning.value) {
-        agentRunning.value = false
-        if (!agentFinal.value && !agentError.value) {
-          agentError.value = 'Agent 未返回最终答案。'
-          agentStatus.value = '失败'
-          saveAgentSession()
-        }
+      if (agentTaskId.value === taskId && !turn.final && !agentError.value && agentStatus.value !== '已停止') {
+        agentError.value = 'Agent 未返回最终答案。'
+        agentStatus.value = '失败'
       }
     } catch (err) {
       if (agentTaskId.value !== taskId) return
       agentError.value = `Agent 服务不可用：${err.message}`
       agentStatus.value = '失败'
-      agentRunning.value = false
-      saveAgentSession()
+    } finally {
+      if (agentTaskId.value === taskId) {
+        agentRunning.value = false
+        saveAgentSession()
+      }
     }
   }
 
@@ -1083,7 +1098,6 @@ export const useCaseStore = defineStore('case', () => {
     agentRunning,
     agentStatus,
     agentError,
-    agentFinal,
     agentTaskId,
     agentSessionId,
     agentArtifacts,
