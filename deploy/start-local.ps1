@@ -27,14 +27,23 @@ if ($TunnelHostname) {
     $demoArgs += @('--tunnel-hostname', $TunnelHostname)
 }
 Push-Location -LiteralPath (Join-Path $PSScriptRoot "..")
+$previousNodeBin = $env:NODE_BIN
 try {
+    $portableNode = Join-Path (Get-Location).Path '.runtime\node\node.exe'
+    if (Test-Path -LiteralPath $portableNode -PathType Leaf) {
+        $env:NODE_BIN = $portableNode
+    }
+    $portablePython = Join-Path (Get-Location).Path '.runtime\python\python.exe'
     $projectPython = Join-Path (Get-Location).Path '.venv\Scripts\python.exe'
-    if (Test-Path -LiteralPath $projectPython -PathType Leaf) {
+    if (Test-Path -LiteralPath $portablePython -PathType Leaf) {
+        & $portablePython @demoArgs
+    } elseif (Test-Path -LiteralPath $projectPython -PathType Leaf) {
         & $projectPython @demoArgs
     } else {
         python @demoArgs
     }
     if ($LASTEXITCODE -ne 0) { throw "Soil Agent failed to start (exit code $LASTEXITCODE)." }
 } finally {
+    $env:NODE_BIN = $previousNodeBin
     Pop-Location
 }

@@ -46,20 +46,28 @@ def tunnel_hostname(value: str) -> str:
     return hostname
 
 
+def prepare_headless_profile(dsh_home: Path, *, reset: bool = False) -> None:
+    profile = dsh_home / 'profiles' / 'headless'
+    profile.mkdir(parents=True, exist_ok=True)
+    manifest = profile / 'package.json'
+    if reset or not manifest.exists():
+        manifest.write_text(json.dumps({
+            'name': 'soil-demo-headless', 'private': True,
+            'dsh': {'profile': {'bundles': ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless']}},
+        }), encoding='utf-8')
+    for filename in ('cordis.yml', 'cordis.patch.yml'):
+        config = profile / filename
+        if reset or not config.exists():
+            config.write_text('[]\n', encoding='utf-8')
+
+
 def prepare_public_workspace(port: int, *, lan: bool = False) -> None:
     mode = 'lan' if lan else 'public'
     runtime = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'SoilAgent' / f'{mode}-{port}'
     workspace = runtime / 'workspace'
     workspace.mkdir(parents=True, exist_ok=True)
     copy2(PROJECT / 'agent-workspace' / 'AGENTS.md', workspace / 'AGENTS.md')
-    profile = runtime / 'dsh' / 'profiles' / 'headless'
-    profile.mkdir(parents=True, exist_ok=True)
-    (profile / 'package.json').write_text(json.dumps({
-        'name': 'soil-demo-headless', 'private': True,
-        'dsh': {'profile': {'bundles': ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless']}},
-    }), encoding='utf-8')
-    for filename in ('cordis.yml', 'cordis.patch.yml'):
-        (profile / filename).write_text('[]\n', encoding='utf-8')
+    prepare_headless_profile(runtime / 'dsh', reset=True)
     os.environ['SOIL_PUBLIC_DATA_DIR'] = str(runtime)
 
 
@@ -118,6 +126,8 @@ def main() -> None:
     os.environ['SOIL_MCP_PORT'] = str(args.mcp_port)
     if args.tunnel_hostname or args.lan_address:
         prepare_public_workspace(args.port, lan=bool(args.lan_address and not args.tunnel_hostname))
+    else:
+        prepare_headless_profile(PROJECT / 'dsh-home')
     from server.main import app
 
     app.mount('/', StaticFiles(directory=dist, html=True), name='workbench')

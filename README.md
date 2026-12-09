@@ -25,19 +25,32 @@
 
 ## 快速启动
 
-以下命令在项目根目录用 **PowerShell 7** 执行。建议使用 **Python 3.12** 和 **Node.js 24**。
+**Windows 预装版**适用于 x64 电脑。下载并解压 `soil-agent-windows-x64.zip`，在解压后的项目目录运行下方对应的启动命令。压缩包包含 Python、Node.js、应用依赖和已构建的前端。 [GitHub Releases](https://github.com/2776709994/soil-health-agent/releases)
+
+**从源码安装**时，建议使用 **Python 3.12** 和 **Node.js 24**。先在项目根目录执行以下准备命令。Windows PowerShell 5.1 中可以直接执行 `npm.cmd`。
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r server/requirements.txt -r engine/requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
-npm --prefix frontend ci
-npm --prefix deploy/dsh-runtime ci --ignore-scripts
-npm --prefix frontend run build -- --emptyOutDir=false
+npm.cmd --prefix frontend ci
+npm.cmd --prefix deploy/dsh-runtime ci --ignore-scripts
+npm.cmd --prefix frontend run build -- --emptyOutDir=false
+```
+
+**Windows PowerShell 5.1**
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\deploy\start-local.ps1
+```
+
+**PowerShell 7 或更高版本**
+
+```powershell
 pwsh -ExecutionPolicy Bypass -File .\deploy\start-local.ps1
 ```
 
 - 打开 [本机诊断工作台](http://127.0.0.1:8080/) 或 [本机 Agent 工作台](http://127.0.0.1:8080/agent.html)。网页默认使用 `8080`，MCP 默认使用本机 `8100`。
-- 在本机 Agent 工作台的「设置」中配置模型密钥。默认模型为讯飞星火 `spark-x2.6`，可新增 OpenAI 兼容 Provider。百度搜索可单独配置百度千帆 API Key。
+- 在本机 Agent 工作台的「设置」中填入自己的密钥。默认模型为讯飞星火 `spark-x2.6`，可新增 OpenAI 兼容 Provider。百度搜索可单独配置百度千帆 API Key。
 - 同网设备需要访问时，加 `-Lan` 启动。使用 Cloudflare Tunnel 做公网演示时，加 `-TunnelHostname <你的域名>` 并运行对应的连接器，源站指向 `http://localhost:8080`。端口参数、内网和公网共用模式见部署文档。 [部署说明](deploy/README.md)
 
 ## 答辩演示
